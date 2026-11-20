@@ -115,7 +115,7 @@ metadata as headers, minus Connect's protocol headers and hop-by-hop headers,
 and relays none from an error a Connect client parsed from an upstream
 response. The hook must return a new Connect `ContextValues` for every request:
 the core rejects a reused instance with `internal`, because sharing one leaks
-principals and Invariant's private long-deadline key across requests. Neither
+principals and Invariant's private deadline key across requests. Neither
 host cancels or destroys a request body it stops reading early, because the
 response must still reach the client: the Node host resumes the request as soon
 as the core stops reading, and the Fetch host stops draining after reaching a
@@ -123,8 +123,11 @@ as the core stops reading, and the Fetch host stops draining after reaching a
 read-ahead, because a `request.clone()` tees the body and an
 unbounded drain would buffer the whole upload into an unread clone; Next.js
 closes a connection left with a longer remainder after its keep-alive timeout.
-The Node host closes a request target without an absolute path, which HTTP/2
-admits and which would otherwise extend `context.url`'s fixed origin, answers
+The Node host sends buffered replies before draining an unfinished upload.
+If a streaming reply is ready while an HTTP/1.1 upload remains, it tells
+connect-node to close the connection after writing. The Node host closes a
+request target without an absolute path, which HTTP/2 admits and which would
+otherwise extend `context.url`'s fixed origin, answers
 `500` when Node rejects a response header that Fetch `Headers` accept, and sends
 no body for `HEAD`. It settles on the response's `close` and never awaits
 connect-node's response writer, whose promise does not settle; the Fetch host
@@ -248,7 +251,7 @@ byte or sink-transaction guarantee. Input resource ownership stays with the
 caller rather than becoming a custom reader-lifecycle abstraction. Resolve
 populated `Any` values through their message's descriptor pool so code
 generated from an isolated `descriptor.binpb` remains self-contained. Arrow
-tables and Arrow IPC preserve zero-field message row counts; PyArrow 25 Parquet
+tables and Arrow IPC preserve zero-field message row counts; PyArrow 26 Parquet
 does not. Document that limitation rather than inventing a hidden physical
 column or writer. Incremental Parquet row-group size and IPC batch framing
 cannot exceed the emitted reader batch, so consumers may raise `batch_size`
@@ -303,11 +306,10 @@ or one insert per Arrow batch. The Lance SDK owns
 Lance manifests, fragments, data files, indexes, primary keys, MemWAL/LSM
 policy, compaction, object-store credentials, and namespace/catalog behavior.
 Do not add any of those to SchemaBundle or implement a Lance file writer.
-Repository qualification pins LanceDB 0.37.1 and PyArrow 25.0.1. That LanceDB
-release documents MemWAL spec, inspection, and writer-drain methods, but still
-documents constructing `LsmWriteSpec` through its private `_lancedb` extension
-module. Do not import that private symbol or claim a supported public MemWAL
-lifecycle. The release also widens a persisted `FixedSizeList` value child to
+Repository qualification pins LanceDB 0.41.0 and PyArrow 26.0.1. LanceDB
+exposes `RTEWriteSpec` publicly. RTE and MemWAL lifecycle qualification requires
+separate coverage through stable public SDK APIs. The release widens a
+persisted `FixedSizeList` value child to
 nullable and drops its custom metadata while retaining the dimension,
 top-level nullability, and top-level field metadata. The Python Arrow value
 APIs must enforce the canonical non-null child domain before writes, and
@@ -595,9 +597,9 @@ Dependency roots and lockfiles:
   installs the exact Go release `go.mod` declares (`go_1_27` 1.27.3), and
   `make validate` fails when the two differ or when the manifest sets
   `GOTOOLCHAIN`, so no toolchain is downloaded at run time. Bump both together
-  once the Flox catalog carries a new Go patch. The manifest pins `buf` at
-  1.73.0, `nodejs` at 24.21.0, `uv` at 0.13.1, and the Rust toolchain group at
-  1.98.1 (the crates declare `rust-version = "1.97"`);
+  once the Flox catalog carries a new Go patch. The manifest pins Python
+  at 3.14.10, `buf` at 1.75.0, `nodejs` at 26.13.1, `uv` at 0.13.7, and the
+  Rust toolchain group at 1.98.1 (the crates declare `rust-version = "1.97"`);
   `.flox/env/manifest.lock` records the resolved build of every tool.
 - **`python/pyproject.toml` + `python/uv.lock`** — every Python runtime and dev
   dep, including pytest-cov. `uv run` resolves against this, and every `uv run`

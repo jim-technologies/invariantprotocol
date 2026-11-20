@@ -396,7 +396,7 @@ IPC framing overhead warrants the additional conversion memory. Invariant does
 not guess encoded byte size or physical file layout from the logical schema.
 
 One format edge remains explicit: Arrow tables and Arrow IPC preserve the row
-count of a valid zero-field dataset, but locked PyArrow 25 writes it to Parquet
+count of a valid zero-field dataset, but locked PyArrow 26 writes it to Parquet
 as a zero-column table that reopens with zero rows. Do not use Parquet for a
 zero-field dataset when row cardinality matters. Invariant does not invent a
 hidden physical column or wrap the Parquet writer to disguise that limitation.
@@ -448,7 +448,7 @@ reason about total size for write parallelism. A streaming reader instead
 prioritizes bounded conversion; explicit Lance write parallelism and its
 in-flight memory/fragment tradeoff remain application policy.
 
-Repository qualification locks LanceDB 0.37.1 and PyArrow 25.0.1 in
+Repository qualification locks LanceDB 0.41.0 and PyArrow 26.0.1 in
 `python/uv.lock`. Its deterministic local lifecycle creates an empty table
 from the Invariant-generated schema, adds the complete record-batch reader,
 appends with another reader, closes and reopens, creates an HNSW-SQ vector
@@ -472,7 +472,7 @@ Lance SDK/table policy. Invariant neither writes the Lance format nor models
 those settings. Lance Namespace REST likewise remains an SDK boundary; its
 Arrow IPC request bodies can be produced from the same canonical Arrow table.
 
-LanceDB 0.37.1 preserves the `FixedSizeList` element type and dimension,
+LanceDB 0.41.0 preserves the `FixedSizeList` element type and dimension,
 top-level field nullability, and top-level field metadata after persistence.
 It widens the synthetic Arrow value field from non-null to nullable and
 normalizes away that child's custom metadata. The reopened physical schema can
@@ -504,13 +504,10 @@ rejects NaN values. Keep the fail-closed `on_bad_vectors="error"` behavior when
 protobuf fidelity matters; LanceDB's `drop`, `fill`, and `null` modes alter data
 and must be an explicit application decision.
 
-The locked LanceDB 0.37.1 Python API documents MemWAL spec, inspection, and
-writer-drain methods, but its documented `LsmWriteSpec` constructor still lives
-in the private `_lancedb` extension module. Private extension-module symbols
-are not a production contract, so the qualification deliberately does not
-import them or claim MemWAL support. MemWAL remains table policy and can be
-qualified later without changing SchemaBundle when LanceDB exposes the complete
-lifecycle through a stable public module.
+LanceDB 0.41.0 exposes `RTEWriteSpec` through its public Python API. The
+qualification covers Arrow ingestion and the standard merge lifecycle.
+Realtime Engine and MemWAL configuration remain LanceDB table policy, with
+their own lifecycle to qualify when an application adopts them.
 
 ## PostgreSQL and Atlas
 

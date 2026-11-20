@@ -1072,6 +1072,18 @@ describe("fetch host", () => {
 });
 
 describe("node host", () => {
+  test("sends a streaming deadline before the client finishes its HTTP/1.1 upload", async () => {
+    const host = await start("node", greetServer());
+    const response = await rawExchange(
+      host,
+      `POST ${STREAM_GREET} HTTP/1.1\r\nhost: example.com\r\n` +
+        "content-type: application/connect+json\r\nconnect-timeout-ms: 100\r\n" +
+        "transfer-encoding: chunked\r\n\r\n1\r\n\x00\r\n",
+    );
+    expect(response).toMatch(/^HTTP\/1\.1 200 /);
+    expect(response).toContain('"code":"deadline_exceeded"');
+  });
+
   test("serves requests without Host, fixes the context origin, and closes malformed targets", async () => {
     const observed = observe();
     const host = await start("node", greetServer(observed));

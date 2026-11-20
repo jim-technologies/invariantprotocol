@@ -8,6 +8,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is pre-1.0 so 0.x minor releases may include deliberate API changes,
 but never silent wire-behavior regressions.
 
+## Unreleased
+
+### Changed
+
+- Updated the Flox toolchain and the compatible Go, Python, Rust, and
+  TypeScript dependency locks. The LanceDB qualification now uses LanceDB
+  0.41.0 and PyArrow 26.0.1.
+
+### Fixed
+
+- The TypeScript HTTP core applies Connect deadlines while reading the
+  request body. The Node host sends early responses before draining the
+  remaining upload, including with connect-node 2.3, so a client waiting
+  for the deadline response can receive it while its upload is paused.
+
 ## v0.17.0 — 2026-11-19
 
 ### Added

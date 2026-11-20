@@ -91,7 +91,7 @@ mkdir -p "$go_consumer" "$tmp/gopath"
 
 echo "==> Python"
 python_venv="$tmp/python-venv"
-uv venv --quiet --python 3.14 "$python_venv"
+uv venv --quiet --python "${UV_PYTHON:-3.14}" "$python_venv"
 uv pip install --quiet --python "$python_venv/bin/python" \
   "invariant-protocol[data] @ git+file://${source_repo}@${install_ref}#subdirectory=python"
 EXPECTED_VERSION="$version" "$python_venv/bin/python" - <<'PY'

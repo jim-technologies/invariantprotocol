@@ -10,12 +10,7 @@ import {
 } from "@connectrpc/connect";
 import type { UniversalHandlerFn, UniversalServerRequest, UniversalServerResponse } from "@connectrpc/connect/protocol";
 
-import {
-  MAX_NODE_TIMER_DELAY_MS,
-  monotonicDeadlineAfter,
-  remainingDeadlineMs,
-  scheduleAbsoluteDeadline,
-} from "./deadline.js";
+import { monotonicDeadlineAfter, remainingDeadlineMs, scheduleAbsoluteDeadline } from "./deadline.js";
 import { asInvariantError, httpStatusFor, InvariantError, notFound, toConnectError } from "./errors.js";
 import { invalidRequestResponse, isClientResponse, MCP_PROTOCOL_VERSION, mcpDispatchWithContext } from "./mcp.js";
 import { type RegisteredTool, type Server, serverInternal } from "./server.js";
@@ -45,12 +40,12 @@ const UNRELAYED_HEADERS = new Set([
   "upgrade",
   "http2-settings",
 ]);
-type LongConnectDeadline = {
+type ConnectDeadline = {
   deadlineAt: number;
   timeoutHeader: string;
 };
-const longConnectDeadlineKey = createContextKey<LongConnectDeadline | undefined>(undefined, {
-  description: "Invariant long Connect deadline",
+const connectDeadlineKey = createContextKey<ConnectDeadline | undefined>(undefined, {
+  description: "Invariant Connect deadline",
 });
 // Each request's values carry its principal and Invariant's private deadline
 // key, so one instance must never serve two requests.
@@ -95,7 +90,7 @@ export function createHttpCore(server: Server, requestPathPrefix = ""): HttpCore
         tool.methodDesc as never,
         async function* (request: MessageShape<DescMessage>, context: HandlerContext) {
           try {
-            restoreLongConnectDeadline(context);
+            restoreConnectDeadline(context);
             assertPositiveConnectTimeout(context.requestHeader);
             const mappedContext = server[serverInternal].mapHTTPContext(context);
             yield* invokeStreamBeforeDeadline(
@@ -119,7 +114,7 @@ export function createHttpCore(server: Server, requestPathPrefix = ""): HttpCore
         tool.methodDesc as never,
         (async (request: MessageShape<DescMessage>, context: HandlerContext) => {
           try {
-            restoreLongConnectDeadline(context);
+            restoreConnectDeadline(context);
             assertPositiveConnectTimeout(context.requestHeader);
             const mappedContext = server[serverInternal].mapHTTPContext(context);
             return await invokeUnaryBeforeDeadline(mappedContext, () =>
@@ -200,7 +195,7 @@ async function serveRpc(
   contextValues: ContextValues,
 ): Promise<HttpCoreResponse> {
   const stopped = new AbortController();
-  const scope = longConnectDeadlineScope({
+  const scope = connectDeadlineScope({
     ...request,
     signal: AbortSignal.any([request.signal, stopped.signal]),
     contextValues,
@@ -498,41 +493,71 @@ function errorResponse(e: unknown, maxResponseBytes: number, header = new Header
   return bufferedResponse(httpStatusFor(err.code), header, body);
 }
 
-function longConnectDeadlineScope(request: UniversalServerRequest): {
-  request: UniversalServerRequest;
+function connectDeadlineScope(request: HttpCoreRequest): {
+  request: HttpCoreRequest;
   cleanup: () => void;
 } {
   const timeoutHeader = request.header.get("connect-timeout-ms");
-  if (timeoutHeader === null || !/^\d{1,10}$/.test(timeoutHeader) || timeoutHeader === "0") {
+  if (timeoutHeader === null || !/^\d{1,10}$/.test(timeoutHeader) || Number(timeoutHeader) === 0) {
     return { request, cleanup: () => undefined };
   }
-  const timeoutMs = Number(timeoutHeader);
-  if (timeoutMs <= MAX_NODE_TIMER_DELAY_MS) {
-    return { request, cleanup: () => undefined };
-  }
-
-  const deadlineAt = monotonicDeadlineAfter(timeoutMs);
+  const deadlineAt = monotonicDeadlineAfter(Number(timeoutHeader));
   const deadline = new AbortController();
-  const cleanup = scheduleAbsoluteDeadline(deadlineAt, () => {
+  const expire = () => {
     deadline.abort(new ConnectError("deadline exceeded", ConnectCode.DeadlineExceeded));
-  });
+  };
+  const cleanup = scheduleAbsoluteDeadline(deadlineAt, expire);
+  const signal = AbortSignal.any([request.signal, deadline.signal]);
   const header = new Headers(request.header);
   header.delete("connect-timeout-ms");
   const contextValues = request.contextValues ?? createContextValues();
-  contextValues.set(longConnectDeadlineKey, { deadlineAt, timeoutHeader });
+  contextValues.set(connectDeadlineKey, { deadlineAt, timeoutHeader });
   return {
     request: {
       ...request,
       header,
-      signal: AbortSignal.any([request.signal, deadline.signal]),
+      signal,
+      body: readConnectBody(request.body, signal, deadlineAt, expire),
       contextValues,
     },
     cleanup,
   };
 }
 
-function restoreLongConnectDeadline(context: HandlerContext): void {
-  const deadline = context.values.get(longConnectDeadlineKey);
+// Connect has a deadline signal, but its body readers wait on the host's
+// iterator. Race those reads against the same deadline used by dispatch.
+async function* readConnectBody(
+  body: AsyncIterable<Uint8Array>,
+  signal: AbortSignal,
+  deadlineAt: number,
+  expire: () => void,
+): AsyncIterable<Uint8Array> {
+  const iterator = body[Symbol.asyncIterator]();
+  let finished = false;
+  try {
+    for (;;) {
+      const chunk = await withAbsoluteDeadline(() => iterator.next(), signal, deadlineAt, expire);
+      if (chunk.done) {
+        finished = true;
+        return;
+      }
+      yield chunk.value;
+    }
+  } finally {
+    if (!finished) {
+      const closing = iterator.return?.();
+      if (signal.aborted) {
+        // A pending host read may stay open until the client sees the response.
+        void closing?.catch(() => undefined);
+      } else {
+        await closing;
+      }
+    }
+  }
+}
+
+function restoreConnectDeadline(context: HandlerContext): void {
+  const deadline = context.values.get(connectDeadlineKey);
   if (deadline === undefined) {
     return;
   }

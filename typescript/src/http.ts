@@ -1,10 +1,16 @@
-import { createServer, type Server as HttpServer, type IncomingMessage, type ServerResponse } from "node:http";
+import {
+  createServer,
+  type Server as HttpServer,
+  type IncomingMessage,
+  type OutgoingHttpHeaders,
+  type ServerResponse,
+} from "node:http";
 
 import { Code as ConnectCode, ConnectError, type ContextValues, createContextValues } from "@connectrpc/connect";
 import { universalResponseToNodeResponse } from "@connectrpc/connect-node";
 
 import { InvariantError } from "./errors.js";
-import { clientDisconnected, createHttpCore, type HttpCore } from "./http_core.js";
+import { clientDisconnected, createHttpCore, type HttpCore, type HttpCoreResponse } from "./http_core.js";
 import type { Server } from "./server.js";
 
 export { CONNECT_STREAM_JSON, CONNECT_STREAM_PROTO, PROTO_CONTENT_TYPE } from "./http_core.js";
@@ -95,26 +101,14 @@ async function respond(
   if (signal.aborted) {
     return;
   }
-  // node:http2 ends a HEAD stream with its headers and fails a later body
-  // write, after which the response never closes.
-  const head = req.method === "HEAD";
-  // connect-node's writer never settles after a successful end, so nothing
-  // waits on it; a streamed body releases itself.
-  universalResponseToNodeResponse(
-    {
-      status: response.status,
-      header: response.header,
-      body: head ? undefined : response.body instanceof Uint8Array ? oneChunk(response.body) : response.body,
-    },
-    res,
-  ).catch((error: unknown) => {
+  writeNodeResponse(req, res, response).catch((error: unknown) => {
     const reason = ConnectError.from(error);
     if (signal.aborted || reason.code === ConnectCode.Aborted) {
       return;
     }
     if (!res.headersSent) {
       try {
-        sendInternalError(res, reason.rawMessage, head);
+        sendInternalError(res, reason.rawMessage, req.method === "HEAD");
         return;
       } catch {
         // Close the connection instead.
@@ -122,6 +116,30 @@ async function respond(
     }
     res.destroy();
   });
+}
+
+async function writeNodeResponse(req: IncomingMessage, res: ServerResponse, response: HttpCoreResponse): Promise<void> {
+  // connect-node drains HTTP/1.1 requests before writing response headers. A
+  // client waiting for an early error might not send the rest until it arrives.
+  const body = req.method === "HEAD" ? undefined : response.body;
+  if (body === undefined || body instanceof Uint8Array) {
+    const headers: OutgoingHttpHeaders = Object.fromEntries(response.header);
+    const cookies = response.header.getSetCookie();
+    if (cookies.length > 0) {
+      headers["set-cookie"] = cookies;
+    }
+    res.writeHead(response.status, headers);
+    res.end(body);
+    return;
+  }
+  return universalResponseToNodeResponse(
+    {
+      status: response.status,
+      header: response.header,
+      body: streamResponse(req, res, response.header, body),
+    },
+    res,
+  );
 }
 
 /**
@@ -138,9 +156,18 @@ async function* requestBody(req: IncomingMessage): AsyncGenerator<Uint8Array> {
   }
 }
 
-async function* oneChunk(bytes: Uint8Array): AsyncIterable<Uint8Array> {
-  if (bytes.byteLength > 0) {
-    yield bytes;
+async function* streamResponse(
+  req: IncomingMessage,
+  res: ServerResponse,
+  headers: Headers,
+  body: AsyncIterable<Uint8Array>,
+): AsyncIterable<Uint8Array> {
+  for await (const chunk of body) {
+    // The writer reads the first chunk before looking at these headers.
+    if (!res.headersSent && req.httpVersionMajor === 1 && !req.complete) {
+      headers.set("connection", "close");
+    }
+    yield chunk;
   }
 }
 

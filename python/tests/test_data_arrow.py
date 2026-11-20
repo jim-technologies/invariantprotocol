@@ -267,7 +267,7 @@ def test_arrow_table_preserves_absence_and_rejects_wrong_or_uninitialized_messag
     assert proto2_table.column("label").to_pylist() == [None]
 
 
-def test_zero_field_arrow_table_and_ipc_preserve_rows_while_pyarrow_25_parquet_cannot(
+def test_zero_field_arrow_table_and_ipc_preserve_rows_while_parquet_cannot(
     tmp_path: Path,
 ) -> None:
     file_proto = descriptor_pb2.FileDescriptorProto(

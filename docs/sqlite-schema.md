@@ -48,10 +48,8 @@ SQL NULL and the JSON value `null` remain distinct.
 `make validate` exercises the renderer against the declared local SQLite CLI,
 including actual writes at integer boundaries, presence, oneofs, refinements,
 malformed JSON and rejected overflows. `make sqlite-integration` exercises the
-CLI through compiled bundle fixtures and persisted reopen. Flox pins 3.53.3,
-the newest available catalog build on the qualification date; upstream 3.53.4
-is newer. This fixture tool pin is not an application runtime recommendation or
-a claim about any consuming storage engine.
+CLI through compiled bundle fixtures and persisted reopen using the Flox
+SQLite 3.54.0 build. Applications choose their own storage engine and version.
 
 This is an additive build tool available to all language consumers. Existing
 bundles, PostgreSQL/ClickHouse projections, deployed schemas and persisted data

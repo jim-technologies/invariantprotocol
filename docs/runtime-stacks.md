@@ -42,10 +42,9 @@ the application's business-modeling strategy.
 | TypeScript | grpc-js + Protobuf-ES + Connect-ES | Connect-Node + Node HTTP; WHATWG Fetch `Request`/`Response` | A generated `DescService`, Connect-ES `ServiceImpl<T>`, and standard Connect `Interceptor` form the typed model; grpc-js remains the native gRPC transport. |
 
 Toolchains track supported stable releases. Production runtimes use an LTS
-line when the ecosystem distinguishes Current from LTS; therefore Node uses
-the latest cross-platform Node 24 LTS build available in the Flox lock, not the
-non-LTS Node 26 Current line. Pre-release frameworks and unsupported runtimes do
-not become defaults simply to maximize version numbers. Flox installs the
+line when the ecosystem distinguishes Current from LTS. Flox uses Node 26 LTS
+for development and CI, and the TypeScript package retains Node 24 as its
+supported baseline. Flox installs the
 exact Go release `go.mod` declares and the version check keeps the two equal,
 so the toolchain is never downloaded at run time; a Go security patch lands
 once the Flox catalog carries it.

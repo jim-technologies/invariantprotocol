@@ -95,7 +95,7 @@ allow-git=root
 The application also depends on `@connectrpc/connect` and `@bufbuild/protobuf`,
 with `@bufbuild/buf` (the Buf CLI) and `@bufbuild/protoc-gen-es` as development
 dependencies; the example below uses `jose` to verify tokens. Keep
-`@connectrpc/connect` within Invariant's `^2.2.0` range. Hook errors and context
+`@connectrpc/connect` within Invariant's `^2.3.0` range. Hook errors and context
 values still work when the application resolves a second copy, because
 `ConnectError` recognizes errors from any copy and context values are keyed by
 symbols, but aligned ranges avoid bundling two.

@@ -14,7 +14,7 @@
       "buf": {
         "pkg-path": "buf",
         "pkg-group": "buf",
-        "version": "1.73.0"
+        "version": "1.75.0"
       },
       "cargo": {
         "pkg-path": "cargo",
@@ -27,7 +27,7 @@
       "cargo-llvm-cov": {
         "pkg-path": "cargo-llvm-cov",
         "pkg-group": "cargo-llvm-cov",
-        "version": "0.8.7"
+        "version": "0.9.1"
       },
       "clippy": {
         "pkg-path": "clippy",
@@ -60,9 +60,9 @@
         "version": "21.1.8"
       },
       "nodejs": {
-        "pkg-path": "nodejs_24",
+        "pkg-path": "nodejs_26",
         "pkg-group": "nodejs",
-        "version": "24.21.0"
+        "version": "26.13.1"
       },
       "protoc": {
         "pkg-path": "protobuf",
@@ -77,7 +77,7 @@
       },
       "python3": {
         "pkg-path": "python314",
-        "version": "python3-3.14.8"
+        "version": "python3-3.14.10"
       },
       "ruff": {
         "pkg-path": "ruff"
@@ -102,12 +102,12 @@
       "sqlite": {
         "pkg-path": "sqlite",
         "pkg-group": "sqlite",
-        "version": "3.53.3"
+        "version": "3.54.0"
       },
       "uv": {
         "pkg-path": "uv",
         "pkg-group": "uv",
-        "version": "0.13.1"
+        "version": "0.13.7"
       }
     },
     "vars": {
@@ -214,183 +214,6 @@
       },
       "system": "x86_64-linux",
       "group": "atlas",
-      "priority": 5
-    },
-    {
-      "attr_path": "buf",
-      "broken": false,
-      "derivation": "/nix/store/liccdsgzm9vy5s4v3dp0g41vlj4ivzih-buf-1.73.0.drv",
-      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
-      "install_id": "buf",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "buf-1.73.0",
-      "pname": "buf",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:28.778258Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "1.73.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/mzk53mxxrv9haz6wv3d3a31r3njapazh-buf-1.73.0"
-      },
-      "system": "aarch64-darwin",
-      "group": "buf",
-      "priority": 5
-    },
-    {
-      "attr_path": "buf",
-      "broken": false,
-      "derivation": "/nix/store/nqmymlncmxwbl383vfvhf8azngprcqqg-buf-1.73.0.drv",
-      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
-      "install_id": "buf",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "buf-1.73.0",
-      "pname": "buf",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.159989Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "1.73.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/cp7v21c6wc2l6p236gydm1wy07vf7xx7-buf-1.73.0"
-      },
-      "system": "aarch64-linux",
-      "group": "buf",
-      "priority": 5
-    },
-    {
-      "attr_path": "buf",
-      "broken": false,
-      "derivation": "/nix/store/5z70abv75bz70m5r5f3arhl0cdh7knfd-buf-1.73.0.drv",
-      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
-      "install_id": "buf",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "buf-1.73.0",
-      "pname": "buf",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.612094Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "1.73.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/pmr621j6lqlwwnigynjicxn5pkrxsky1-buf-1.73.0"
-      },
-      "system": "x86_64-linux",
-      "group": "buf",
-      "priority": 5
-    },
-    {
-      "attr_path": "cargo-llvm-cov",
-      "broken": false,
-      "derivation": "/nix/store/kw8wzkqkk8dbkg30whb0jm2kr3zgxpc0-cargo-llvm-cov-0.8.7.drv",
-      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
-      "install_id": "cargo-llvm-cov",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=e5bdc4a41d4c072fe1e3787eaa0320a384741d44",
-      "name": "cargo-llvm-cov-0.8.7",
-      "pname": "cargo-llvm-cov",
-      "rev": "e5bdc4a41d4c072fe1e3787eaa0320a384741d44",
-      "rev_count": 1055335,
-      "rev_date": "2026-08-16T06:49:45Z",
-      "scrape_date": "2026-08-17T04:55:26.162346Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.8.7",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/zl3dla16fmarz744bzgs6j7mh50474n5-cargo-llvm-cov-0.8.7"
-      },
-      "system": "aarch64-darwin",
-      "group": "cargo-llvm-cov",
-      "priority": 5
-    },
-    {
-      "attr_path": "cargo-llvm-cov",
-      "broken": false,
-      "derivation": "/nix/store/lpa4anb6jw89bxmycyhlf29bkrks3jlc-cargo-llvm-cov-0.8.7.drv",
-      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
-      "install_id": "cargo-llvm-cov",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=e5bdc4a41d4c072fe1e3787eaa0320a384741d44",
-      "name": "cargo-llvm-cov-0.8.7",
-      "pname": "cargo-llvm-cov",
-      "rev": "e5bdc4a41d4c072fe1e3787eaa0320a384741d44",
-      "rev_count": 1055335,
-      "rev_date": "2026-08-16T06:49:45Z",
-      "scrape_date": "2026-08-17T05:24:50.555124Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.8.7",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/mhrwyfz01jzv6jykk8fdr15cfqaixy2h-cargo-llvm-cov-0.8.7"
-      },
-      "system": "aarch64-linux",
-      "group": "cargo-llvm-cov",
-      "priority": 5
-    },
-    {
-      "attr_path": "cargo-llvm-cov",
-      "broken": false,
-      "derivation": "/nix/store/fdzmc2pnnipq9ghx4xbb8522j9yq96nm-cargo-llvm-cov-0.8.7.drv",
-      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
-      "install_id": "cargo-llvm-cov",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=e5bdc4a41d4c072fe1e3787eaa0320a384741d44",
-      "name": "cargo-llvm-cov-0.8.7",
-      "pname": "cargo-llvm-cov",
-      "rev": "e5bdc4a41d4c072fe1e3787eaa0320a384741d44",
-      "rev_count": 1055335,
-      "rev_date": "2026-08-16T06:49:45Z",
-      "scrape_date": "2026-08-17T05:57:50.654659Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.8.7",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/pjckil1ylanjj4c8y3cgbb7vzq5l7qyk-cargo-llvm-cov-0.8.7"
-      },
-      "system": "x86_64-linux",
-      "group": "cargo-llvm-cov",
       "priority": 5
     },
     {
@@ -661,308 +484,6 @@
       },
       "system": "x86_64-linux",
       "group": "govulncheck",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_24",
-      "broken": false,
-      "derivation": "/nix/store/i2p2vcalxpyikyrihlf83ccvyn73rfg4-nodejs-24.21.0.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "nodejs-24.21.0",
-      "pname": "nodejs_24",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.001159Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "24.21.0",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/i376rizbw75rswsg2qlk47wj4zz3biqq-nodejs-24.21.0"
-      },
-      "system": "aarch64-darwin",
-      "group": "nodejs",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_24",
-      "broken": false,
-      "derivation": "/nix/store/pbpcbj48qdzmxzlj4p4mnfy226dq09h7-nodejs-24.21.0.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "nodejs-24.21.0",
-      "pname": "nodejs_24",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.650348Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "24.21.0",
-      "outputs_to_install": [
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/6vlx51wp6rjcsb1gcx54hfb7ndf3k2h8-nodejs-24.21.0"
-      },
-      "system": "aarch64-linux",
-      "group": "nodejs",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_24",
-      "broken": false,
-      "derivation": "/nix/store/a7mzwdph5vkavini0lj77xph53qhgjlf-nodejs-24.21.0.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "nodejs-24.21.0",
-      "pname": "nodejs_24",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.913927Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "24.21.0",
-      "outputs_to_install": [
-        "out",
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/j1j9b0w3mhpccdli73ycj5w7nf6fkzqz-nodejs-24.21.0"
-      },
-      "system": "x86_64-linux",
-      "group": "nodejs",
-      "priority": 5
-    },
-    {
-      "attr_path": "sqlite",
-      "broken": false,
-      "derivation": "/nix/store/imwpdd8rw2w2jx4wmkwsi9pm3pd6mqxd-sqlite-3.53.3.drv",
-      "description": "Self-contained, serverless, zero-configuration, transactional SQL database engine",
-      "install_id": "sqlite",
-      "license": "blessing",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "sqlite-3.53.3",
-      "pname": "sqlite",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.228321Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "3.53.3",
-      "outputs_to_install": [
-        "bin",
-        "bin",
-        "man"
-      ],
-      "outputs": {
-        "bin": "/nix/store/x37fr3v57954sdqaw6sksqs47183p3wx-sqlite-3.53.3-bin",
-        "dev": "/nix/store/04d236r09k3qwdfygz6b8q6yck3ia97r-sqlite-3.53.3-dev",
-        "doc": "/nix/store/dgqnkjf5kldknzyvxl3mgrjqb2mp1iws-sqlite-3.53.3-doc",
-        "man": "/nix/store/nhvml6p5mlqh38s1rfkqcb3v241s5v2b-sqlite-3.53.3-man",
-        "out": "/nix/store/g6ayq0j6ywpv4dfhrq2c6vkfm32h6b57-sqlite-3.53.3"
-      },
-      "system": "aarch64-darwin",
-      "group": "sqlite",
-      "priority": 5
-    },
-    {
-      "attr_path": "sqlite",
-      "broken": false,
-      "derivation": "/nix/store/8im6hn1vlf7l56vwvwslmavy6kwccn2m-sqlite-3.53.3.drv",
-      "description": "Self-contained, serverless, zero-configuration, transactional SQL database engine",
-      "install_id": "sqlite",
-      "license": "blessing",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "sqlite-3.53.3",
-      "pname": "sqlite",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.828656Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "3.53.3",
-      "outputs_to_install": [
-        "bin",
-        "bin",
-        "bin",
-        "man"
-      ],
-      "outputs": {
-        "bin": "/nix/store/zxbca1ilmqcjk5skspyxnyfi7g1ssap7-sqlite-3.53.3-bin",
-        "debug": "/nix/store/jkgn64z0c35aqcqhndx29n2kxv98jl9n-sqlite-3.53.3-debug",
-        "dev": "/nix/store/k4yga5wayshd9wlrysjgd3b9fh0lr3a7-sqlite-3.53.3-dev",
-        "doc": "/nix/store/v3a0gsvncw32fy1j2dxd4ldlj79b1366-sqlite-3.53.3-doc",
-        "man": "/nix/store/rzj6lrr5w32vnb0yn3plgmf0akdbfxvb-sqlite-3.53.3-man",
-        "out": "/nix/store/vyjbj4l5msqs1mwdq0wb8q2lmd9m285n-sqlite-3.53.3"
-      },
-      "system": "aarch64-linux",
-      "group": "sqlite",
-      "priority": 5
-    },
-    {
-      "attr_path": "sqlite",
-      "broken": false,
-      "derivation": "/nix/store/47advcfy66bkiyp0hhiq575vs2whm7js-sqlite-3.53.3.drv",
-      "description": "Self-contained, serverless, zero-configuration, transactional SQL database engine",
-      "install_id": "sqlite",
-      "license": "blessing",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "sqlite-3.53.3",
-      "pname": "sqlite",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:53.091810Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "3.53.3",
-      "outputs_to_install": [
-        "bin",
-        "bin",
-        "bin",
-        "man"
-      ],
-      "outputs": {
-        "bin": "/nix/store/xf1fm4aas18n1d6nva1dqmnwnqzjkm12-sqlite-3.53.3-bin",
-        "debug": "/nix/store/fn11c56bh82gzm3x6dpcv078khjhl9kf-sqlite-3.53.3-debug",
-        "dev": "/nix/store/kyiv69yxcf24qga5qs3sw3rfz90djnpw-sqlite-3.53.3-dev",
-        "doc": "/nix/store/xixjsydfc05iwxd312cbkvqblwfd8xq5-sqlite-3.53.3-doc",
-        "man": "/nix/store/p584kz3izl255v1i7m4xlcnb1jvdcmm1-sqlite-3.53.3-man",
-        "out": "/nix/store/xrzzvmqkmx68f6yj1hy16gjvc1r2bmr8-sqlite-3.53.3"
-      },
-      "system": "x86_64-linux",
-      "group": "sqlite",
-      "priority": 5
-    },
-    {
-      "attr_path": "uv",
-      "broken": false,
-      "derivation": "/nix/store/29p5hsm3dvg6fnal9pppgh7d8gjx2ja8-uv-0.13.1.drv",
-      "description": "Extremely fast Python package installer and resolver, written in Rust",
-      "install_id": "uv",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "uv-0.13.1",
-      "pname": "uv",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.306619Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.13.1",
-      "outputs_to_install": [
-        "out",
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/5wd02grqz8aprq88y8mi7207afx0fzng-uv-0.13.1"
-      },
-      "system": "aarch64-darwin",
-      "group": "uv",
-      "priority": 5
-    },
-    {
-      "attr_path": "uv",
-      "broken": false,
-      "derivation": "/nix/store/5nd4qwik6vdk9vbkx3a8mkzd6bi5b5kp-uv-0.13.1.drv",
-      "description": "Extremely fast Python package installer and resolver, written in Rust",
-      "install_id": "uv",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "uv-0.13.1",
-      "pname": "uv",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.896819Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.13.1",
-      "outputs_to_install": [
-        "out",
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/fq5dfc6yj7cpg6i9qi588ffi2x73q6ag-uv-0.13.1"
-      },
-      "system": "aarch64-linux",
-      "group": "uv",
-      "priority": 5
-    },
-    {
-      "attr_path": "uv",
-      "broken": false,
-      "derivation": "/nix/store/6d86y4rv2glbbzkj7y90d3qq2i488v6z-uv-0.13.1.drv",
-      "description": "Extremely fast Python package installer and resolver, written in Rust",
-      "install_id": "uv",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "uv-0.13.1",
-      "pname": "uv",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:53.153768Z",
-      "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.13.1",
-      "outputs_to_install": [
-        "out",
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/07gw2d21ivy19hgjj8wmyqhf338gqzdj-uv-0.13.1"
-      },
-      "system": "x86_64-linux",
-      "group": "uv",
       "priority": 5
     },
     {
@@ -1325,31 +846,399 @@
       "priority": 5
     },
     {
+      "attr_path": "buf",
+      "broken": false,
+      "derivation": "/nix/store/5p87yz62pvpq4jrgc785sr5wijv5104f-buf-1.75.0.drv",
+      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
+      "install_id": "buf",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "name": "buf-1.75.0",
+      "pname": "buf",
+      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "rev_count": 1108983,
+      "rev_date": "2026-11-05T10:58:29Z",
+      "scrape_date": "2026-11-08T05:45:38.059669Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.75.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/7dc7a9slffzl71ar44gxdkp8322kzwzy-buf-1.75.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "buf",
+      "priority": 5
+    },
+    {
+      "attr_path": "buf",
+      "broken": false,
+      "derivation": "/nix/store/07va5zbqmrkwwgs207l16cpqijg2f5bh-buf-1.75.0.drv",
+      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
+      "install_id": "buf",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "name": "buf-1.75.0",
+      "pname": "buf",
+      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "rev_count": 1108983,
+      "rev_date": "2026-11-05T10:58:29Z",
+      "scrape_date": "2026-11-08T06:10:02.640350Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.75.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/gbdfc7gpdcal8wab28zivlx99an24lck-buf-1.75.0"
+      },
+      "system": "aarch64-linux",
+      "group": "buf",
+      "priority": 5
+    },
+    {
+      "attr_path": "buf",
+      "broken": false,
+      "derivation": "/nix/store/mmx53z7b8lhwv3dafcnwbfcvpqxh9b6y-buf-1.75.0.drv",
+      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
+      "install_id": "buf",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "name": "buf-1.75.0",
+      "pname": "buf",
+      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "rev_count": 1108983,
+      "rev_date": "2026-11-05T10:58:29Z",
+      "scrape_date": "2026-11-08T06:37:45.289530Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.75.0",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/rxpwhb4swl5bzlady2l3chihmrnrssk3-buf-1.75.0"
+      },
+      "system": "x86_64-linux",
+      "group": "buf",
+      "priority": 5
+    },
+    {
+      "attr_path": "cargo-llvm-cov",
+      "broken": false,
+      "derivation": "/nix/store/k5gxxsxl92ndr61dii3j8ia455swllbi-cargo-llvm-cov-0.9.1.drv",
+      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
+      "install_id": "cargo-llvm-cov",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "cargo-llvm-cov-0.9.1",
+      "pname": "cargo-llvm-cov",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:32.997962Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.9.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/jf4gyv46cq5b7n9axik37iyf5mfchwr6-cargo-llvm-cov-0.9.1"
+      },
+      "system": "aarch64-darwin",
+      "group": "cargo-llvm-cov",
+      "priority": 5
+    },
+    {
+      "attr_path": "cargo-llvm-cov",
+      "broken": false,
+      "derivation": "/nix/store/s535jjylwn6a0842fj61m0x1pz48rfcc-cargo-llvm-cov-0.9.1.drv",
+      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
+      "install_id": "cargo-llvm-cov",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "cargo-llvm-cov-0.9.1",
+      "pname": "cargo-llvm-cov",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.377442Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.9.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/v86gqkxwnsxpp1i6i3q1y34x6dc73yn1-cargo-llvm-cov-0.9.1"
+      },
+      "system": "aarch64-linux",
+      "group": "cargo-llvm-cov",
+      "priority": 5
+    },
+    {
+      "attr_path": "cargo-llvm-cov",
+      "broken": false,
+      "derivation": "/nix/store/9ldza6y1ca6xnh30q6fzc62jc887dyf8-cargo-llvm-cov-0.9.1.drv",
+      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
+      "install_id": "cargo-llvm-cov",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "cargo-llvm-cov-0.9.1",
+      "pname": "cargo-llvm-cov",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.560032Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.9.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/bxmnrbka948map7mp29qzg8aygsf8izz-cargo-llvm-cov-0.9.1"
+      },
+      "system": "x86_64-linux",
+      "group": "cargo-llvm-cov",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_26",
+      "broken": false,
+      "derivation": "/nix/store/q8dk9pwxcm64brf1wkddrk058blfgx4h-nodejs-26.13.1.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "nodejs-26.13.1",
+      "pname": "nodejs_26",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.302696Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "26.13.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/a1w6d4q0cvrih7vnk3spf274c8ds438i-nodejs-26.13.1"
+      },
+      "system": "aarch64-darwin",
+      "group": "nodejs",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_26",
+      "broken": false,
+      "derivation": "/nix/store/kkff4f100rdc0pc14ki0p2vxhkjvr24g-nodejs-26.13.1.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "nodejs-26.13.1",
+      "pname": "nodejs_26",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.608373Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "26.13.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/2i6qk0wimn4mzv16al4bf6n154axknrw-nodejs-26.13.1"
+      },
+      "system": "aarch64-linux",
+      "group": "nodejs",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_26",
+      "broken": false,
+      "derivation": "/nix/store/4c1vj0srpsnbqqcxz05z07yss8q4gcc2-nodejs-26.13.1.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "nodejs-26.13.1",
+      "pname": "nodejs_26",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.740856Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "26.13.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/d9i3p0ykvcz4f3jnpgjxmr7xa5yikibc-nodejs-26.13.1"
+      },
+      "system": "x86_64-linux",
+      "group": "nodejs",
+      "priority": 5
+    },
+    {
+      "attr_path": "sqlite",
+      "broken": false,
+      "derivation": "/nix/store/2sf5dr7d9mk1ir7ydwiismnipbhfbjy8-sqlite-3.54.0.drv",
+      "description": "Self-contained, serverless, zero-configuration, transactional SQL database engine",
+      "install_id": "sqlite",
+      "license": "blessing",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "sqlite-3.54.0",
+      "pname": "sqlite",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.734586Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.54.0",
+      "outputs_to_install": [
+        "bin",
+        "bin",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/7vvyl4mlr037b377pm1lk7996jzq5y7z-sqlite-3.54.0-bin",
+        "dev": "/nix/store/g9aw0127gnc4byzzqszv2hh30a0163zr-sqlite-3.54.0-dev",
+        "doc": "/nix/store/pj9zlm3k56r244lls5z34hyfc34byx4z-sqlite-3.54.0-doc",
+        "man": "/nix/store/2hlsq5in4w18id8djmz44dd0qa99cdz7-sqlite-3.54.0-man",
+        "out": "/nix/store/fl0dbrap3casf1mcvddg3rk8faz08jwi-sqlite-3.54.0"
+      },
+      "system": "aarch64-darwin",
+      "group": "sqlite",
+      "priority": 5
+    },
+    {
+      "attr_path": "sqlite",
+      "broken": false,
+      "derivation": "/nix/store/174kr5w0s9apfh9znk63dcqz85sp1ijl-sqlite-3.54.0.drv",
+      "description": "Self-contained, serverless, zero-configuration, transactional SQL database engine",
+      "install_id": "sqlite",
+      "license": "blessing",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "sqlite-3.54.0",
+      "pname": "sqlite",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.816233Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.54.0",
+      "outputs_to_install": [
+        "bin",
+        "bin",
+        "bin",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/cq27z1g620yny373ajms3jaylhmidcrg-sqlite-3.54.0-bin",
+        "debug": "/nix/store/vn9d0x7nbl4yymgvcscd00xdjjmna36h-sqlite-3.54.0-debug",
+        "dev": "/nix/store/9m2girzx2md4ay78j1718xzd7m99cnjf-sqlite-3.54.0-dev",
+        "doc": "/nix/store/1h9pxfj52n6p5igmcnv51a8cbkcajam8-sqlite-3.54.0-doc",
+        "man": "/nix/store/kvj82l4mvbzy09di9bssj04y27dxi67x-sqlite-3.54.0-man",
+        "out": "/nix/store/dwgb5q2ghqwizanbak5lkbcyyw8i6aqy-sqlite-3.54.0"
+      },
+      "system": "aarch64-linux",
+      "group": "sqlite",
+      "priority": 5
+    },
+    {
+      "attr_path": "sqlite",
+      "broken": false,
+      "derivation": "/nix/store/8abk4nmggph5xb2fq0446ys0n57i99na-sqlite-3.54.0.drv",
+      "description": "Self-contained, serverless, zero-configuration, transactional SQL database engine",
+      "install_id": "sqlite",
+      "license": "blessing",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "sqlite-3.54.0",
+      "pname": "sqlite",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.928299Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "3.54.0",
+      "outputs_to_install": [
+        "bin",
+        "bin",
+        "bin",
+        "man"
+      ],
+      "outputs": {
+        "bin": "/nix/store/i1kknqwyq354kmvacmmafk17b272b5s8-sqlite-3.54.0-bin",
+        "debug": "/nix/store/43lsygdvmbln2lrbai2q6g7dl22mhj30-sqlite-3.54.0-debug",
+        "dev": "/nix/store/5h71csb2pwv1g8kh5hxrygjj6xd4b0yh-sqlite-3.54.0-dev",
+        "doc": "/nix/store/bj3ci61d2ajymb303mzb6y7sgsfr1lkh-sqlite-3.54.0-doc",
+        "man": "/nix/store/ynnzw24bsnhbzh0h7by40w39jlyjwx1q-sqlite-3.54.0-man",
+        "out": "/nix/store/da0jhl7dj82flrp9wld11jp3pvs9raxa-sqlite-3.54.0"
+      },
+      "system": "x86_64-linux",
+      "group": "sqlite",
+      "priority": 5
+    },
+    {
       "attr_path": "actionlint",
       "broken": false,
-      "derivation": "/nix/store/6m357aickrhr36vhk2pwfr4bd9j2vdnf-actionlint-1.7.12.drv",
+      "derivation": "/nix/store/v5jx2svd2ljmh8gcpihydfmrcfgsf3am-actionlint-1.7.12.drv",
       "description": "Static checker for GitHub Actions workflow files",
       "install_id": "actionlint",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "actionlint-1.7.12",
       "pname": "actionlint",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:28.697362Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:32.959603Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
       "version": "1.7.12",
       "outputs_to_install": [
-        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/hdfgdp5ib3smcb065wbblw8bdgyxdmdc-actionlint-1.7.12"
+        "out": "/nix/store/7l77min81170pqzrj8b9dqjy02mscaj5-actionlint-1.7.12"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -1358,29 +1247,27 @@
     {
       "attr_path": "actionlint",
       "broken": false,
-      "derivation": "/nix/store/fzn0hayy8i4s0wv5mqqbqhcd41j68wfk-actionlint-1.7.12.drv",
+      "derivation": "/nix/store/gciy14xnpdvv96s7jq6dyd6i2zzn9glp-actionlint-1.7.12.drv",
       "description": "Static checker for GitHub Actions workflow files",
       "install_id": "actionlint",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "actionlint-1.7.12",
       "pname": "actionlint",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.116108Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.359690Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
       "version": "1.7.12",
       "outputs_to_install": [
-        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/n3z0dj6w8dyv94kzyzx9if5ihkaywbkl-actionlint-1.7.12"
+        "out": "/nix/store/i1sddpq3v80f9jnv8z47nyx8jjs9sn2d-actionlint-1.7.12"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -1389,29 +1276,27 @@
     {
       "attr_path": "actionlint",
       "broken": false,
-      "derivation": "/nix/store/q7c6n9q2bhsa5vkdwm3fr9dxqhy8pb0l-actionlint-1.7.12.drv",
+      "derivation": "/nix/store/0k0pgqqjqsdpcl2i9vbav9q6p13nrc0i-actionlint-1.7.12.drv",
       "description": "Static checker for GitHub Actions workflow files",
       "install_id": "actionlint",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "actionlint-1.7.12",
       "pname": "actionlint",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.595815Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.542947Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
       "version": "1.7.12",
       "outputs_to_install": [
-        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/fs69vmim4iirbvm7897w2ah177d7vlxl-actionlint-1.7.12"
+        "out": "/nix/store/0zz68d2xnndpdarg0jy642l7nl3mcn9l-actionlint-1.7.12"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -1420,19 +1305,18 @@
     {
       "attr_path": "cargo-audit",
       "broken": false,
-      "derivation": "/nix/store/nyc1z2j0zv1x7717hmabwnjfkixk21ap-cargo-audit-0.22.2.drv",
+      "derivation": "/nix/store/cwjbr6zd9r5mfivnxxmg8c9y78vddhil-cargo-audit-0.22.2.drv",
       "description": "Audit Cargo.lock files for crates with security vulnerabilities",
       "install_id": "cargo-audit",
       "license": "[ MIT, Apache-2.0 ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "cargo-audit-0.22.2",
       "pname": "cargo-audit",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:28.784081Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:32.997748Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1441,7 +1325,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/dvw4rw7ky68bydpi099dn9vvfyij0sv7-cargo-audit-0.22.2"
+        "out": "/nix/store/l7hsaz8xnxmm8bclj75n6wqbbslvhwis-cargo-audit-0.22.2"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -1450,19 +1334,18 @@
     {
       "attr_path": "cargo-audit",
       "broken": false,
-      "derivation": "/nix/store/acnlidvd4w6nmwaf90195i8lrz9hh09h-cargo-audit-0.22.2.drv",
+      "derivation": "/nix/store/qz87mvxd6k5lj982y53qwjxd162sg1hx-cargo-audit-0.22.2.drv",
       "description": "Audit Cargo.lock files for crates with security vulnerabilities",
       "install_id": "cargo-audit",
       "license": "[ MIT, Apache-2.0 ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "cargo-audit-0.22.2",
       "pname": "cargo-audit",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.161057Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.377235Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1471,7 +1354,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/21hxh3lifji1zlij71nva6lmpwc7jd2j-cargo-audit-0.22.2"
+        "out": "/nix/store/jcgy3cwbfkwg74v19d2kli5qx6yvigpg-cargo-audit-0.22.2"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -1480,19 +1363,18 @@
     {
       "attr_path": "cargo-audit",
       "broken": false,
-      "derivation": "/nix/store/afkivssxydk6r8anrj5l7x85phr24sxs-cargo-audit-0.22.2.drv",
+      "derivation": "/nix/store/whxwp8d7f7jinaakbfqgsj7mgnhw3rz8-cargo-audit-0.22.2.drv",
       "description": "Audit Cargo.lock files for crates with security vulnerabilities",
       "install_id": "cargo-audit",
       "license": "[ MIT, Apache-2.0 ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "cargo-audit-0.22.2",
       "pname": "cargo-audit",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.613099Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.559809Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1501,7 +1383,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/q0c3bfsn0raq7s8icvb7k441f9ddwxsi-cargo-audit-0.22.2"
+        "out": "/nix/store/xwn4ii2yrhl9wxqv9sr8nw2z0wg0p4r5-cargo-audit-0.22.2"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -1510,19 +1392,18 @@
     {
       "attr_path": "gcc16",
       "broken": false,
-      "derivation": "/nix/store/acwq93k71y367lgmkxl67mhicfqvfrxa-gcc-wrapper-16.2.0.drv",
+      "derivation": "/nix/store/2njbs220dhizpczgj9i9r90prf1nw8mk-gcc-wrapper-16.2.0.drv",
       "description": "GNU Compiler Collection, version 16.2.0 (wrapper script)",
       "install_id": "gcc",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "gcc-wrapper-16.2.0",
       "pname": "gcc16",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:28.842620Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.133401Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1532,9 +1413,9 @@
         "out"
       ],
       "outputs": {
-        "info": "/nix/store/mmhqm6siv052qq9a7b7w3azrfqdryfib-gcc-wrapper-16.2.0-info",
-        "man": "/nix/store/6jswiisvaxlrbjdczjhka29fmv7p9d4s-gcc-wrapper-16.2.0-man",
-        "out": "/nix/store/130xlh787q6bipjc3hkbcfcskvzgqzqw-gcc-wrapper-16.2.0"
+        "info": "/nix/store/jp11cx4j42h2xzlzsmlvdbcrs4w7x41j-gcc-wrapper-16.2.0-info",
+        "man": "/nix/store/hkr0q5zv2ridr9vaqkb3yppa5kinpp98-gcc-wrapper-16.2.0-man",
+        "out": "/nix/store/1z9zn1kcx8cinjvvck7ga9w7smv075ib-gcc-wrapper-16.2.0"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -1543,19 +1424,18 @@
     {
       "attr_path": "gcc16",
       "broken": false,
-      "derivation": "/nix/store/mcxh7yljsdrf2d94kw30l2dsf1px8zl5-gcc-wrapper-16.2.0.drv",
+      "derivation": "/nix/store/qkiqswrkcvhasmb3vjlnf28a63dpgqfz-gcc-wrapper-16.2.0.drv",
       "description": "GNU Compiler Collection, version 16.2.0 (wrapper script)",
       "install_id": "gcc",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "gcc-wrapper-16.2.0",
       "pname": "gcc16",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.240040Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.446851Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1565,9 +1445,9 @@
         "out"
       ],
       "outputs": {
-        "info": "/nix/store/yg8sy33cxkq1p90m6pbx4jp8scck60iy-gcc-wrapper-16.2.0-info",
-        "man": "/nix/store/dw8qfd102wjlbc1qnsbdb3rqb3wp0gsn-gcc-wrapper-16.2.0-man",
-        "out": "/nix/store/8mmhdz5rcn1hl2mvwalfdyp0h01jbvpi-gcc-wrapper-16.2.0"
+        "info": "/nix/store/xllzpl1fl3yfx2ji6x7vkkp98yskafxy-gcc-wrapper-16.2.0-info",
+        "man": "/nix/store/rpzm2dji63pwdnybjgkfnnw5n5i3m16h-gcc-wrapper-16.2.0-man",
+        "out": "/nix/store/pwvx77sqwac2j7j3llm5c0pc03yxlq0f-gcc-wrapper-16.2.0"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -1576,19 +1456,18 @@
     {
       "attr_path": "gcc16",
       "broken": false,
-      "derivation": "/nix/store/qnmdxzk2f11fh71rjbc0kvqa6hnn73wv-gcc-wrapper-16.2.0.drv",
+      "derivation": "/nix/store/vy48bbbnr06a8gqlsg1jndp7ncdqmnkb-gcc-wrapper-16.2.0.drv",
       "description": "GNU Compiler Collection, version 16.2.0 (wrapper script)",
       "install_id": "gcc",
       "license": "GPL-3.0-or-later",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "gcc-wrapper-16.2.0",
       "pname": "gcc16",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.638126Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.582402Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1598,9 +1477,9 @@
         "out"
       ],
       "outputs": {
-        "info": "/nix/store/wdrh1ian1n1kqlsdnlapdljyw44fvxiv-gcc-wrapper-16.2.0-info",
-        "man": "/nix/store/3rga7balq2xklbjwjbqpl7mmm0285az9-gcc-wrapper-16.2.0-man",
-        "out": "/nix/store/cqsv2fq4icf0w7412h2npq419mvq30lv-gcc-wrapper-16.2.0"
+        "info": "/nix/store/hbfxdr1627x1fmxny80gng5f5zwxinli-gcc-wrapper-16.2.0-info",
+        "man": "/nix/store/yaqlyf6dssa9ivcj5j5qh0v5k1n9rd84-gcc-wrapper-16.2.0-man",
+        "out": "/nix/store/ya3rp8ff3rx79sfasf52p8b1irpg08ai-gcc-wrapper-16.2.0"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -1609,19 +1488,18 @@
     {
       "attr_path": "gitleaks",
       "broken": false,
-      "derivation": "/nix/store/42dkhy99z4psi0n1fx72g7dcm3i22890-gitleaks-8.30.1.drv",
+      "derivation": "/nix/store/6c59kqdfl1hlxshjw3p5llqn2hxp12d2-gitleaks-8.30.1.drv",
       "description": "Scan git repos (or files) for secrets",
       "install_id": "gitleaks",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "gitleaks-8.30.1",
       "pname": "gitleaks",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:28.844458Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.135394Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1630,7 +1508,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/7zbpn90rg0b4j26zd1bbaab0bvsd0nzd-gitleaks-8.30.1"
+        "out": "/nix/store/bm9hb8w0xyx4vm65ypcy7zc6fvzc4pwy-gitleaks-8.30.1"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -1639,19 +1517,18 @@
     {
       "attr_path": "gitleaks",
       "broken": false,
-      "derivation": "/nix/store/xyv2v6kp360l5v2f9js8v3asivx2gy14-gitleaks-8.30.1.drv",
+      "derivation": "/nix/store/0m8w3wl40w5s0qdhfm4291iznpm0prli-gitleaks-8.30.1.drv",
       "description": "Scan git repos (or files) for secrets",
       "install_id": "gitleaks",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "gitleaks-8.30.1",
       "pname": "gitleaks",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.242306Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.449327Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1660,7 +1537,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/4cnpsk0yav46sj005fb2kgygj7pj4bsg-gitleaks-8.30.1"
+        "out": "/nix/store/4z27z7k43cpga70mh1wl3q5sw0mxsjk1-gitleaks-8.30.1"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -1669,19 +1546,18 @@
     {
       "attr_path": "gitleaks",
       "broken": false,
-      "derivation": "/nix/store/cxz95iikw2yi0pk5z60ay7wvzhavdl0v-gitleaks-8.30.1.drv",
+      "derivation": "/nix/store/hvsdnqkhdrjiij511xs58x820rc5qzy5-gitleaks-8.30.1.drv",
       "description": "Scan git repos (or files) for secrets",
       "install_id": "gitleaks",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "gitleaks-8.30.1",
       "pname": "gitleaks",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.640429Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.584559Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1690,7 +1566,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/350dhvpsa71wyv8z0ar701nkz79kj5sx-gitleaks-8.30.1"
+        "out": "/nix/store/3j733b3yngda91i969cg6jsf6hvx78ix-gitleaks-8.30.1"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -1699,19 +1575,18 @@
     {
       "attr_path": "llvm_21",
       "broken": false,
-      "derivation": "/nix/store/jg9wapn2mhb7pgrcyq71gahva6yf9z49-llvm-21.1.8.drv",
+      "derivation": "/nix/store/h9vgryvq8v69m0a5w8cgx6kdz5vx4y2m-llvm-21.1.8.drv",
       "description": "Collection of modular and reusable compiler and toolchain technologies",
       "install_id": "llvm",
       "license": "[ NCSA, [ Apache-2.0 LLVM-exception ] ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "llvm-21.1.8",
       "pname": "llvm_21",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:28.979482Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.278705Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1722,10 +1597,10 @@
         "out"
       ],
       "outputs": {
-        "dev": "/nix/store/b1srsv6ymf2j487prza5mbxv8k9fxbwi-llvm-21.1.8-dev",
-        "lib": "/nix/store/780w4ih6zr6kj37mildxrc9fn6nxmc4c-llvm-21.1.8-lib",
-        "out": "/nix/store/dkn2518z5jkdgp2n2i8zm9i9ll5xl3py-llvm-21.1.8",
-        "python": "/nix/store/s786faqjiyak1rkwyx64hfgwkj7142rs-llvm-21.1.8-python"
+        "dev": "/nix/store/s8scis2ckdvxxpxz5ij9yx48gavnqgrw-llvm-21.1.8-dev",
+        "lib": "/nix/store/m70chr2yv1b5r5b3hdwi1z7fxsy5w14k-llvm-21.1.8-lib",
+        "out": "/nix/store/mxzykyjd429llpnnvy1dvmvrv4sjb42f-llvm-21.1.8",
+        "python": "/nix/store/11yl5nx9w9lzp9jbm95akg00n0gzd0qf-llvm-21.1.8-python"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -1734,19 +1609,18 @@
     {
       "attr_path": "llvm_21",
       "broken": false,
-      "derivation": "/nix/store/pmh5rsi518r0mrlq4fc1znrl9xqsqk35-llvm-21.1.8.drv",
+      "derivation": "/nix/store/34kq9899vnznpr270c2sddchkx1sd2rw-llvm-21.1.8.drv",
       "description": "Collection of modular and reusable compiler and toolchain technologies",
       "install_id": "llvm",
       "license": "[ NCSA, [ Apache-2.0 LLVM-exception ] ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "llvm-21.1.8",
       "pname": "llvm_21",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.626987Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.587236Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1755,10 +1629,10 @@
         "out"
       ],
       "outputs": {
-        "dev": "/nix/store/kafs5df5wx2gxdgxgjq1fv7fz1wamqsq-llvm-21.1.8-dev",
-        "lib": "/nix/store/6w94wcdcy9x0l8l2625nviqw0kn0wsz9-llvm-21.1.8-lib",
-        "out": "/nix/store/zi664vcbqfbidbzac2zvbiyqm5wm711j-llvm-21.1.8",
-        "python": "/nix/store/w71d830m3xzhkp068503w1zqkkamx13k-llvm-21.1.8-python"
+        "dev": "/nix/store/zsdhm0mwdb0lwpm5yxhpyhiy6179qdna-llvm-21.1.8-dev",
+        "lib": "/nix/store/7ds0mwvnj1a9mvnnq7d9mflnc873brch-llvm-21.1.8-lib",
+        "out": "/nix/store/a3cwsnz6m666wmjj381mbb7k3isgjjpb-llvm-21.1.8",
+        "python": "/nix/store/z673lfgghvziq6543wllzv7rllifpmy6-llvm-21.1.8-python"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -1767,19 +1641,18 @@
     {
       "attr_path": "llvm_21",
       "broken": false,
-      "derivation": "/nix/store/ilibjg9gxb1n6xh43q8mgx1a8irfbnnp-llvm-21.1.8.drv",
+      "derivation": "/nix/store/wrmds7p1135j4vc0v6x6n0bsc5fn83ck-llvm-21.1.8.drv",
       "description": "Collection of modular and reusable compiler and toolchain technologies",
       "install_id": "llvm",
       "license": "[ NCSA, [ Apache-2.0 LLVM-exception ] ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "llvm-21.1.8",
       "pname": "llvm_21",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.895853Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.717961Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1788,10 +1661,10 @@
         "out"
       ],
       "outputs": {
-        "dev": "/nix/store/yg3r0wzp22jg3gyhwccnivs6iphkn51y-llvm-21.1.8-dev",
-        "lib": "/nix/store/mr6cbi3rdy6w5y4cd6875gf4y0pqn0jf-llvm-21.1.8-lib",
-        "out": "/nix/store/19bnwrkj363vlbi4l02i6bs33xyvimql-llvm-21.1.8",
-        "python": "/nix/store/208qygskj16rplaqxq7hswxzp2xhh79s-llvm-21.1.8-python"
+        "dev": "/nix/store/bxwf2dq7csf5nqpln0mnr29ayq16p059-llvm-21.1.8-dev",
+        "lib": "/nix/store/pw5lk9rbancahpb2j8aqq1cbi67inq44-llvm-21.1.8-lib",
+        "out": "/nix/store/7h3krkngijkgr1xm1hzfypmdinmhf9rz-llvm-21.1.8",
+        "python": "/nix/store/8hj3q4giga4rm0aygfznywzfbj9mbjxr-llvm-21.1.8-python"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -1800,19 +1673,18 @@
     {
       "attr_path": "protobuf",
       "broken": false,
-      "derivation": "/nix/store/vk9k4i6x1hz4vm5g3ddqgy7rsidxnaja-protobuf-36.2.drv",
+      "derivation": "/nix/store/39z72gq9csjzk2i7vjrx65jms5mdhd0g-protobuf-36.2.drv",
       "description": "Google's data interchange format",
       "install_id": "protoc",
       "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "protobuf-36.2",
       "pname": "protobuf",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.051116Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.369404Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1822,10 +1694,10 @@
         "out"
       ],
       "outputs": {
-        "dev": "/nix/store/1gfkals2kk4n55jr6rf1chkhgjkwpykx-protobuf-36.2-dev",
-        "lib": "/nix/store/dyq8ciqyj2bczf1i27cv7dbw0sgpl3ja-protobuf-36.2-lib",
-        "out": "/nix/store/jxrris8n0dw7am1kzs3ygfqyd9l6s4l3-protobuf-36.2",
-        "proto": "/nix/store/1rxb1dhql5jg8mg2k3wlq813a4gjlvk4-protobuf-36.2-proto"
+        "dev": "/nix/store/8kq4hh47vcpd27kk32j01j7zvp4awpj8-protobuf-36.2-dev",
+        "lib": "/nix/store/qam94s9ac5i4c80imjfm75s95705y4la-protobuf-36.2-lib",
+        "out": "/nix/store/n3wf159klj55d9430k6781jgd3xb44m2-protobuf-36.2",
+        "proto": "/nix/store/fx8qqbj99n2nmvzbhm4y2471ww4v1i1r-protobuf-36.2-proto"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -1834,55 +1706,18 @@
     {
       "attr_path": "protobuf",
       "broken": false,
-      "derivation": "/nix/store/yvxxmsdqjzd6nrpv8vbf7hn2ah52vyvw-protobuf-36.2.drv",
+      "derivation": "/nix/store/0sxvci7xbs31415z9pmcknrk3njgvn8a-protobuf-36.2.drv",
       "description": "Google's data interchange format",
       "install_id": "protoc",
       "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "protobuf-36.2",
       "pname": "protobuf",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.697723Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.657056Z",
       "stabilities": [
-        "staging",
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "36.2",
-      "outputs_to_install": [
-        "out",
-        "out",
-        "out"
-      ],
-      "outputs": {
-        "debug": "/nix/store/bac27absrixrnw4h5l84ln5kzqkqk2g8-protobuf-36.2-debug",
-        "dev": "/nix/store/hqxcai0j7k187dsw71s1ijj1cykf879r-protobuf-36.2-dev",
-        "lib": "/nix/store/5kdc9fiw45rzlw4m4p6ab33pqg83lc7a-protobuf-36.2-lib",
-        "out": "/nix/store/wq8r8l8dqynvgy22q9fs7pni029v7hf7-protobuf-36.2",
-        "proto": "/nix/store/5rf080al8fm8fwcigpc739d3hpqiwcwq-protobuf-36.2-proto"
-      },
-      "system": "aarch64-linux",
-      "group": "toplevel",
-      "priority": 5
-    },
-    {
-      "attr_path": "protobuf",
-      "broken": false,
-      "derivation": "/nix/store/i1rcz3nag1vsqsxbbkhwah318rm139c6-protobuf-36.2.drv",
-      "description": "Google's data interchange format",
-      "install_id": "protoc",
-      "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "protobuf-36.2",
-      "pname": "protobuf",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.959445Z",
-      "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1893,11 +1728,46 @@
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/g9bxc726m1xkbmydq3f2lfbhwjbpvb1i-protobuf-36.2-debug",
-        "dev": "/nix/store/9pgz5bq44kvmf7zsf85yblghr1pjmfnc-protobuf-36.2-dev",
-        "lib": "/nix/store/vnm9w16g2hxgn75xz2iqz3zzc7x4grvc-protobuf-36.2-lib",
-        "out": "/nix/store/hjz0cvp9c6vi3mpsnhrnh2qjyhwb1db0-protobuf-36.2",
-        "proto": "/nix/store/3jbncnd0vjasyq7yljvh50f7kkn4l8a6-protobuf-36.2-proto"
+        "debug": "/nix/store/39j5qh2apq36ks00wggvnj9zxwb2zyny-protobuf-36.2-debug",
+        "dev": "/nix/store/c0yzmdgdppy3yvv1i7185252kywdizxj-protobuf-36.2-dev",
+        "lib": "/nix/store/rn6679qmylcxf01x3hm2nyhns91szqqv-protobuf-36.2-lib",
+        "out": "/nix/store/prqr4m5vksk4jnwk7fq0njyb2lfda6kf-protobuf-36.2",
+        "proto": "/nix/store/h7iif63ljiy376zsdfik811c73zmpqhc-protobuf-36.2-proto"
+      },
+      "system": "aarch64-linux",
+      "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "protobuf",
+      "broken": false,
+      "derivation": "/nix/store/59h6z70yylc0wd47hag0v7vl6ccr9bw4-protobuf-36.2.drv",
+      "description": "Google's data interchange format",
+      "install_id": "protoc",
+      "license": "BSD-3-Clause",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "protobuf-36.2",
+      "pname": "protobuf",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.780512Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "36.2",
+      "outputs_to_install": [
+        "out",
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "debug": "/nix/store/ivsr4jbn0yii5q8m6yfahlr28ijwcfsy-protobuf-36.2-debug",
+        "dev": "/nix/store/d1lwbrzpw784x48jiz5xjb7xhg62ja2z-protobuf-36.2-dev",
+        "lib": "/nix/store/a6ydzdxz1678c5vdsfkddkfx7kqhymx4-protobuf-36.2-lib",
+        "out": "/nix/store/3qq4ndghh42vfbyr5g4c899x5xxgmvbb-protobuf-36.2",
+        "proto": "/nix/store/y49bb3dgblh1nmg027z1f6b3qf7kf7wm-protobuf-36.2-proto"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -1906,19 +1776,18 @@
     {
       "attr_path": "protoc-gen-go",
       "broken": false,
-      "derivation": "/nix/store/mqky7bx13z561a15qbcv23ywwcdyy2mm-protoc-gen-go-1.36.12.drv",
+      "derivation": "/nix/store/svf99l2whxa299d51b04biwzdh9g977n-protoc-gen-go-1.36.12.drv",
       "description": "Go support for Google's protocol buffers",
       "install_id": "protoc-gen-go",
       "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "protoc-gen-go-1.36.12",
       "pname": "protoc-gen-go",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.051193Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.369485Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1927,7 +1796,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/xffnzlzj15kc1km4dlrbr8fn51nbxpk9-protoc-gen-go-1.36.12"
+        "out": "/nix/store/2vcsjarl2b1lj0wq9w774644bwy2v3vk-protoc-gen-go-1.36.12"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -1936,19 +1805,18 @@
     {
       "attr_path": "protoc-gen-go",
       "broken": false,
-      "derivation": "/nix/store/8y0qlx8djrfixv40bvqifnmyhi5c8b4v-protoc-gen-go-1.36.12.drv",
+      "derivation": "/nix/store/48anzqmr7jlv5qwn93460ymra8w0c2zl-protoc-gen-go-1.36.12.drv",
       "description": "Go support for Google's protocol buffers",
       "install_id": "protoc-gen-go",
       "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "protoc-gen-go-1.36.12",
       "pname": "protoc-gen-go",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.697803Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.657136Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1957,7 +1825,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/wikszpzjp41xyx6l0i0m1c9dkr0hr332-protoc-gen-go-1.36.12"
+        "out": "/nix/store/ig150ffsdfi36640xjrcvcd7r7v1m50w-protoc-gen-go-1.36.12"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -1966,19 +1834,18 @@
     {
       "attr_path": "protoc-gen-go",
       "broken": false,
-      "derivation": "/nix/store/p4i6274k553cjzh30z9zi06csbfdsl6x-protoc-gen-go-1.36.12.drv",
+      "derivation": "/nix/store/ijs2fcrlflixq1h6fqjrn89k92s5wbkl-protoc-gen-go-1.36.12.drv",
       "description": "Go support for Google's protocol buffers",
       "install_id": "protoc-gen-go",
       "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "protoc-gen-go-1.36.12",
       "pname": "protoc-gen-go",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.959521Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.780591Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -1987,7 +1854,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/lwylclqpziynmibjigxxxdlagq32j486-protoc-gen-go-1.36.12"
+        "out": "/nix/store/6p29yskyq5fgvvsbfpg5gbp60anb2s4q-protoc-gen-go-1.36.12"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -1996,19 +1863,18 @@
     {
       "attr_path": "protoc-gen-go-grpc",
       "broken": false,
-      "derivation": "/nix/store/sn3px3gbgb4m2yfqbksfky17k6fn3yzl-protoc-gen-go-grpc-1.6.2.drv",
+      "derivation": "/nix/store/d39yavazdb3w1wkjyi2zafc0954qc77b-protoc-gen-go-grpc-1.6.2.drv",
       "description": "Go language implementation of gRPC. HTTP/2 based RPC",
       "install_id": "protoc-gen-go-grpc",
       "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "protoc-gen-go-grpc-1.6.2",
       "pname": "protoc-gen-go-grpc",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.051196Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.369488Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -2017,7 +1883,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/wdrs1y6q4nqhcpg3vpig5wsqj3ycq2bs-protoc-gen-go-grpc-1.6.2"
+        "out": "/nix/store/9fiy5wzys0827qns8bbybsva3rpsyn95-protoc-gen-go-grpc-1.6.2"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -2026,19 +1892,18 @@
     {
       "attr_path": "protoc-gen-go-grpc",
       "broken": false,
-      "derivation": "/nix/store/4v2fmymmzr5abv4vilj6ajzhrvf4l7kl-protoc-gen-go-grpc-1.6.2.drv",
+      "derivation": "/nix/store/cdk63zb7as5h520lw4cb6jdkxpyg2b4c-protoc-gen-go-grpc-1.6.2.drv",
       "description": "Go language implementation of gRPC. HTTP/2 based RPC",
       "install_id": "protoc-gen-go-grpc",
       "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "protoc-gen-go-grpc-1.6.2",
       "pname": "protoc-gen-go-grpc",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.697809Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.657141Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -2047,7 +1912,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/5z3alqn3y8wrjgf0dda02dphd33ajpvd-protoc-gen-go-grpc-1.6.2"
+        "out": "/nix/store/y1s0ra5v53akngxpa3vkxbr86fly2fl6-protoc-gen-go-grpc-1.6.2"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -2056,19 +1921,18 @@
     {
       "attr_path": "protoc-gen-go-grpc",
       "broken": false,
-      "derivation": "/nix/store/lnpsvnkpl3qkkbxy3bqaxnzszp80wcvq-protoc-gen-go-grpc-1.6.2.drv",
+      "derivation": "/nix/store/ir513wisf1hwgabnbs6kbwjc7qmasrs0-protoc-gen-go-grpc-1.6.2.drv",
       "description": "Go language implementation of gRPC. HTTP/2 based RPC",
       "install_id": "protoc-gen-go-grpc",
       "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "protoc-gen-go-grpc-1.6.2",
       "pname": "protoc-gen-go-grpc",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.959524Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.780594Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
@@ -2077,7 +1941,7 @@
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/0lvimfh4m0l4yzjam0h4mn92lh12kcis-protoc-gen-go-grpc-1.6.2"
+        "out": "/nix/store/lr2hdq7wxj5kxymgl0ys7yigq2077f6y-protoc-gen-go-grpc-1.6.2"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -2086,30 +1950,29 @@
     {
       "attr_path": "python314",
       "broken": false,
-      "derivation": "/nix/store/sahyb0s7yi9wb0mmb7gk4i0lg3i897qq-python3-3.14.8.drv",
+      "derivation": "/nix/store/dilqzwvm5r8i3jk97hkw6z4qhqiv5x47-python3-3.14.10.drv",
       "description": "High-level dynamically-typed programming language",
       "install_id": "python3",
       "license": "Python-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "python3-3.14.8",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "python3-3.14.10",
       "pname": "python314",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.126758Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.558288Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "python3-3.14.8",
+      "version": "python3-3.14.10",
       "outputs_to_install": [
         "out",
         "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/0jb1qn7qnpbz8774mq5k2c1p84gp0x76-python3-3.14.8"
+        "out": "/nix/store/3j0hvszcqcb2vwm5dz0xxfb06cx49k86-python3-3.14.10"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -2118,32 +1981,32 @@
     {
       "attr_path": "python314",
       "broken": false,
-      "derivation": "/nix/store/53q2g0a8zwlfj1hksivjxqf32q3rn1yq-python3-3.14.8.drv",
+      "derivation": "/nix/store/vwva0ry8w9ch0ag7l1xlhnkvjhawc0ly-python3-3.14.10.drv",
       "description": "High-level dynamically-typed programming language",
       "install_id": "python3",
       "license": "Python-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "python3-3.14.8",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "python3-3.14.10",
       "pname": "python314",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.747380Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.722558Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "python3-3.14.8",
+      "version": "python3-3.14.10",
       "outputs_to_install": [
+        "out",
         "out",
         "out",
         "out",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/l8kl41zr8hgr8rwhahnaxrrpykyhddrk-python3-3.14.8-debug",
-        "out": "/nix/store/lq2fsnmg0q3y0vlxn91w8s8wvj1m6fld-python3-3.14.8"
+        "debug": "/nix/store/gqzslfifhbr7h8fk8agryj27n2xhq59p-python3-3.14.10-debug",
+        "out": "/nix/store/9zyabiswyisqky2gd1d3z1ig5rm7dd94-python3-3.14.10"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -2152,32 +2015,33 @@
     {
       "attr_path": "python314",
       "broken": false,
-      "derivation": "/nix/store/w1svn0lba9gv480i37z2q97yi4155mlr-python3-3.14.8.drv",
+      "derivation": "/nix/store/y1k1zfpizwmhv944zzan7rx322ry2vcw-python3-3.14.10.drv",
       "description": "High-level dynamically-typed programming language",
       "install_id": "python3",
       "license": "Python-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "python3-3.14.8",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "python3-3.14.10",
       "pname": "python314",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:53.010005Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.842468Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "python3-3.14.8",
+      "version": "python3-3.14.10",
       "outputs_to_install": [
+        "out",
+        "out",
         "out",
         "out",
         "out",
         "out"
       ],
       "outputs": {
-        "debug": "/nix/store/wspkap7vq09k1cv7ymqbv3fdmk0sybfy-python3-3.14.8-debug",
-        "out": "/nix/store/xahxrjs30p3mw0a42bqg9ikgkikskw8m-python3-3.14.8"
+        "debug": "/nix/store/9gm28616byzvask3v2rima0ci54dv5d1-python3-3.14.10-debug",
+        "out": "/nix/store/bya4ansy58az5133kryqp2cvrxbnz8qy-python3-3.14.10"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -2186,28 +2050,27 @@
     {
       "attr_path": "ruff",
       "broken": false,
-      "derivation": "/nix/store/740hnbspgcnci4i9p8li8grsw9drry88-ruff-0.17.1.drv",
+      "derivation": "/nix/store/1xk9w9ka4i5x16g01pb1cjvn7gq5w3h9-ruff-0.17.4.drv",
       "description": "Extremely fast Python linter and code formatter",
       "install_id": "ruff",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "ruff-0.17.1",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "ruff-0.17.4",
       "pname": "ruff",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.207479Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.706858Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "0.17.1",
+      "version": "0.17.4",
       "outputs_to_install": [
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/1cgsj4glzypr4j144m3iifvd01m6wdmh-ruff-0.17.1"
+        "out": "/nix/store/2p2pz0dka3mklsfp2s3zqr9v04zc68yq-ruff-0.17.4"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -2216,28 +2079,27 @@
     {
       "attr_path": "ruff",
       "broken": false,
-      "derivation": "/nix/store/9nivd71q4prcvy7ifsjl5ghyimbljgzk-ruff-0.17.1.drv",
+      "derivation": "/nix/store/1q793qgws9f5nkzcjq73kj64y2ypyq0r-ruff-0.17.4.drv",
       "description": "Extremely fast Python linter and code formatter",
       "install_id": "ruff",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "ruff-0.17.1",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "ruff-0.17.4",
       "pname": "ruff",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.802977Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.791331Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "0.17.1",
+      "version": "0.17.4",
       "outputs_to_install": [
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/xpyhvg872xcmw35hsiqn86fvzv09h7q2-ruff-0.17.1"
+        "out": "/nix/store/flmx7swz0bqmvv410cxgdx7qs7dh8hrl-ruff-0.17.4"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -2246,28 +2108,27 @@
     {
       "attr_path": "ruff",
       "broken": false,
-      "derivation": "/nix/store/xp02w90fkz9xkw6pigb7k7fchi7lfpb4-ruff-0.17.1.drv",
+      "derivation": "/nix/store/z6x6j3q1aj2p6k3bbxr06cwngh7k4pv6-ruff-0.17.4.drv",
       "description": "Extremely fast Python linter and code formatter",
       "install_id": "ruff",
       "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "ruff-0.17.1",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "ruff-0.17.4",
       "pname": "ruff",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:53.066364Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.902184Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "0.17.1",
+      "version": "0.17.4",
       "outputs_to_install": [
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/8196jd94iyf4hdzkw9rda717p8nb5aqg-ruff-0.17.1"
+        "out": "/nix/store/ga0q41kp03fjjq06b488jrln4bfjrfd0-ruff-0.17.4"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -2276,28 +2137,28 @@
     {
       "attr_path": "rust-analyzer",
       "broken": false,
-      "derivation": "/nix/store/fj1iryir1r0nim5n6g8mrz3y65s0i28q-rust-analyzer-2026-10-12.drv",
+      "derivation": "/nix/store/d20n363pssh5vckrhz5dhi0bfw6s0rny-rust-analyzer-2026-11-09.drv",
       "description": "Language server for the Rust language",
       "install_id": "rust-analyzer",
       "license": "[ MIT, Apache-2.0 ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "rust-analyzer-2026-10-12",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "rust-analyzer-2026-11-09",
       "pname": "rust-analyzer",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.207593Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.706976Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "2026-10-12",
+      "version": "2026-11-09",
       "outputs_to_install": [
+        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/drvl7j8ny7bdf68gcp73j3n0mfygmas3-rust-analyzer-2026-10-12"
+        "out": "/nix/store/9lhgzpjbyx9q7phl8jg8w570jbzmydvh-rust-analyzer-2026-11-09"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -2306,28 +2167,28 @@
     {
       "attr_path": "rust-analyzer",
       "broken": false,
-      "derivation": "/nix/store/ysfl8lbjmcswxzzqil5cckdx36cllh72-rust-analyzer-2026-10-12.drv",
+      "derivation": "/nix/store/6izsisb516ix47aksmzngikif3lxwl63-rust-analyzer-2026-11-09.drv",
       "description": "Language server for the Rust language",
       "install_id": "rust-analyzer",
       "license": "[ MIT, Apache-2.0 ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "rust-analyzer-2026-10-12",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "rust-analyzer-2026-11-09",
       "pname": "rust-analyzer",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.803150Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.791486Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "2026-10-12",
+      "version": "2026-11-09",
       "outputs_to_install": [
+        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/b88g99vz1mfgrrzlji33kifcyak2z503-rust-analyzer-2026-10-12"
+        "out": "/nix/store/7vr6h5jhgs95mcwci4600skijg8bg88c-rust-analyzer-2026-11-09"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -2336,28 +2197,28 @@
     {
       "attr_path": "rust-analyzer",
       "broken": false,
-      "derivation": "/nix/store/j4wvyjmrli69nlcn4z9a6yvg8rvmnqdr-rust-analyzer-2026-10-12.drv",
+      "derivation": "/nix/store/vqygmd3g6ji6cy19fdc5jd0flmi21x7h-rust-analyzer-2026-11-09.drv",
       "description": "Language server for the Rust language",
       "install_id": "rust-analyzer",
       "license": "[ MIT, Apache-2.0 ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "rust-analyzer-2026-10-12",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "rust-analyzer-2026-11-09",
       "pname": "rust-analyzer",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:53.066512Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.902335Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "2026-10-12",
+      "version": "2026-11-09",
       "outputs_to_install": [
+        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/q3qkbbblcqzkbk8wp0qaf8wnmr2hlqq4-rust-analyzer-2026-10-12"
+        "out": "/nix/store/43lxy6mxw2fvhjbwvg4hsxr1p22f97ga-rust-analyzer-2026-11-09"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
@@ -2366,34 +2227,32 @@
     {
       "attr_path": "shellcheck",
       "broken": false,
-      "derivation": "/nix/store/dnb30fsg2jssh7pscbl6zq93r6ma1n49-shellcheck-0.11.0.drv",
+      "derivation": "/nix/store/b4xz7p9qrk4ww07h0aqhq3ggf2kw8fgw-shellcheck-0.11.0.drv",
       "description": "Shell script analysis tool",
       "install_id": "shellcheck",
       "license": "GPL-3.0-only",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "shellcheck-0.11.0",
       "pname": "shellcheck",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:29.226150Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.728998Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
       "version": "0.11.0",
       "outputs_to_install": [
         "bin",
-        "bin",
         "doc",
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/ibp7m243z73kjgfkd1cx1b3nf0fnrfrd-shellcheck-0.11.0-bin",
-        "doc": "/nix/store/pnk5c3k5vwlbqpr24wvl7aapwbwpdl8n-shellcheck-0.11.0-doc",
-        "man": "/nix/store/353snb7h5nwwpp3n1faf3f906q24xcf5-shellcheck-0.11.0-man",
-        "out": "/nix/store/a88fmsifw0kaw2grlc13ks991r7g8g0k-shellcheck-0.11.0"
+        "bin": "/nix/store/619b3kzrrkxbxi4gh16x6ndyjgd9aw70-shellcheck-0.11.0-bin",
+        "doc": "/nix/store/1ikl4kx16wacmzid3dygqmg6h6ckdij5-shellcheck-0.11.0-doc",
+        "man": "/nix/store/n6ancmnya3i4dfxzg9vk2rs3ymskk4r8-shellcheck-0.11.0-man",
+        "out": "/nix/store/2hawx4dc8ypwkqlwyg82p1p1nchxkgn4-shellcheck-0.11.0"
       },
       "system": "aarch64-darwin",
       "group": "toplevel",
@@ -2402,34 +2261,32 @@
     {
       "attr_path": "shellcheck",
       "broken": false,
-      "derivation": "/nix/store/3yddc928qli5dbkzn5dsg5z64w3lkd1j-shellcheck-0.11.0.drv",
+      "derivation": "/nix/store/77xha57dfih47mrp545qmjqaw4hgg2c8-shellcheck-0.11.0.drv",
       "description": "Shell script analysis tool",
       "install_id": "shellcheck",
       "license": "GPL-3.0-only",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "shellcheck-0.11.0",
       "pname": "shellcheck",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.825708Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.813329Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
       "version": "0.11.0",
       "outputs_to_install": [
         "bin",
-        "bin",
         "doc",
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/8rscrrq1wyfi9i4xvb2fifapyjqq37z8-shellcheck-0.11.0-bin",
-        "doc": "/nix/store/cq44va0rafhbxz42f44mkajv27f4wh2m-shellcheck-0.11.0-doc",
-        "man": "/nix/store/zzzapk9zp8h2rfil0x9z6f1jw362jsna-shellcheck-0.11.0-man",
-        "out": "/nix/store/d2az91s503ycd56hh9wqsa4a8iais8nb-shellcheck-0.11.0"
+        "bin": "/nix/store/0pzm3adm5i6sp67fj9dpjb5rfm8pcy6f-shellcheck-0.11.0-bin",
+        "doc": "/nix/store/rlj6ldwzrf23h2r1i2b040dgc9ikpkx0-shellcheck-0.11.0-doc",
+        "man": "/nix/store/blr128qbminv9wcg65vb9a20cifxy91c-shellcheck-0.11.0-man",
+        "out": "/nix/store/20npvqpznxqz9l10bpi59n1k1gfv2y01-shellcheck-0.11.0"
       },
       "system": "aarch64-linux",
       "group": "toplevel",
@@ -2438,37 +2295,125 @@
     {
       "attr_path": "shellcheck",
       "broken": false,
-      "derivation": "/nix/store/cl751q7bbx6bfzcrkx7v2ak1hk1bg1ar-shellcheck-0.11.0.drv",
+      "derivation": "/nix/store/m55jqs9r0lqfbn451ql7xv0vbnszwqng-shellcheck-0.11.0.drv",
       "description": "Shell script analysis tool",
       "install_id": "shellcheck",
       "license": "GPL-3.0-only",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
       "name": "shellcheck-0.11.0",
       "pname": "shellcheck",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:53.088783Z",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.925248Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
       "version": "0.11.0",
       "outputs_to_install": [
         "bin",
-        "bin",
         "doc",
         "man"
       ],
       "outputs": {
-        "bin": "/nix/store/v5lxnafjb5625mnnaf1gkr2z2zwqd0w3-shellcheck-0.11.0-bin",
-        "doc": "/nix/store/az1xcxqhc223wzv7jblpaqisbghpkx7g-shellcheck-0.11.0-doc",
-        "man": "/nix/store/2pcaa9xcqlryrzv7rdks2fp29064ygng-shellcheck-0.11.0-man",
-        "out": "/nix/store/1m6yrgv04y6s02rnign5539i14xhs46m-shellcheck-0.11.0"
+        "bin": "/nix/store/yrynapygpcy20zxrwr15n1g769vk59ji-shellcheck-0.11.0-bin",
+        "doc": "/nix/store/zy0z0yhjq3s6n91lbzrhlc7n27xd3lys-shellcheck-0.11.0-doc",
+        "man": "/nix/store/28zbr7z5z3kbamrc3y03y3n5b294fm0p-shellcheck-0.11.0-man",
+        "out": "/nix/store/hi893c3r2z2hw58a8rxia6f37d8d75w9-shellcheck-0.11.0"
       },
       "system": "x86_64-linux",
       "group": "toplevel",
+      "priority": 5
+    },
+    {
+      "attr_path": "uv",
+      "broken": false,
+      "derivation": "/nix/store/ipr3li092s4gzyvsrckkpk5w5zbdpjhg-uv-0.13.7.drv",
+      "description": "Extremely fast Python package installer and resolver, written in Rust",
+      "install_id": "uv",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "uv-0.13.7",
+      "pname": "uv",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.812091Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.13.7",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/1j8139vadw4sg5xx8wdcakbkc4rmsdlg-uv-0.13.7"
+      },
+      "system": "aarch64-darwin",
+      "group": "uv",
+      "priority": 5
+    },
+    {
+      "attr_path": "uv",
+      "broken": false,
+      "derivation": "/nix/store/4k33y8rfnqrc8zhdb9cai1fcs95vz5aa-uv-0.13.7.drv",
+      "description": "Extremely fast Python package installer and resolver, written in Rust",
+      "install_id": "uv",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "uv-0.13.7",
+      "pname": "uv",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.894839Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.13.7",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/pc36l7rbyvx50sv6wm1y08wkw8qj2bqp-uv-0.13.7"
+      },
+      "system": "aarch64-linux",
+      "group": "uv",
+      "priority": 5
+    },
+    {
+      "attr_path": "uv",
+      "broken": false,
+      "derivation": "/nix/store/6shyz8kv0a3bpvq7yba4zl8b2lff6amn-uv-0.13.7.drv",
+      "description": "Extremely fast Python package installer and resolver, written in Rust",
+      "install_id": "uv",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "uv-0.13.7",
+      "pname": "uv",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.990354Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.13.7",
+      "outputs_to_install": [
+        "out",
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/9nvvwcmpp4vg28biqg9jhrlnvijwilwj-uv-0.13.7"
+      },
+      "system": "x86_64-linux",
+      "group": "uv",
       "priority": 5
     }
   ]
