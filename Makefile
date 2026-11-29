@@ -151,10 +151,10 @@ test-go: ## Run Go unit and transport-integration tests.
 	GOFLAGS=-mod=readonly go test ./...
 
 race-go: ## Run the concurrent Go runtime under the race detector.
-	GOFLAGS=-mod=readonly go test -count=1 -race ./...
+	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...
 
 race-go-cached:
-	GOFLAGS=-mod=readonly go test -race ./...
+	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...
 
 test-python: ## Run Python unit and transport-integration tests.
 	cd python && uv run --locked python -m pytest tests/
@@ -174,13 +174,13 @@ coverage-go-cached:
 	scripts/coverage_go.sh
 
 coverage-python: ## Run Python tests with branch coverage.
-	cd python && uv run --locked python -m pytest --cov=invariant --cov-branch --cov-report=term-missing tests/
+	cd python && ../scripts/check-everyday-gate-report pytest -- uv run --locked python -m pytest -o junit_family=xunit1 --junitxml=@REPORT@ --cov=invariant --cov-branch --cov-report=term-missing tests/
 
 coverage-rust: ## Run Rust tests with LLVM source coverage.
-	cd rust && LLVM_COV="$$(command -v llvm-cov)" LLVM_PROFDATA="$$(command -v llvm-profdata)" cargo llvm-cov --workspace --locked --ignore-filename-regex '/target/' --fail-under-lines 80
+	cd rust && LLVM_COV="$$(command -v llvm-cov)" LLVM_PROFDATA="$$(command -v llvm-profdata)" ../scripts/check-everyday-gate-report cargo-coverage -- cargo llvm-cov --workspace --locked --color=never --ignore-filename-regex '/target/' --fail-under-lines 80
 
 coverage-typescript: node_modules/.package-lock.json ## Run TypeScript tests with V8 coverage.
-	npm run test:coverage
+	scripts/check-everyday-gate-report vitest -- npm run test:coverage -- --reporter=default --reporter=json --outputFile.json=@REPORT@
 
 bench: ## Run Go, Python, and Rust benchmarks.
 	GOFLAGS=-mod=readonly go test -bench=. -benchtime=2s -run=^$$ ./...

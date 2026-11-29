@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Check the test counts from a gate runner's completed report."""
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FLOOR = "everyday-gate-floor.json"
+
+
+def name(value):
+    if not isinstance(value, str) or not value:
+        raise ValueError("missing test name")
+    return value
+
+
+def count_cargo(report):
+    binaries = set()
+    tests = 0
+    binary = None
+    for line in report.read_text(errors="replace").splitlines():
+        if heading := re.fullmatch(r"\s+Running .+ \((.+)\)", line):
+            if binary is not None:
+                raise ValueError(f"missing Cargo summary for {binary}")
+            binary = heading[1]
+        elif binary is not None and line.startswith("test result: "):
+            summary = re.fullmatch(
+                r"test result: ok\. (\d+) passed; (\d+) failed; \d+ ignored; "
+                r"\d+ measured; \d+ filtered out; finished in \d+(?:\.\d+)?s",
+                line,
+            )
+            if summary is None or binary in binaries:
+                raise ValueError(f"invalid Cargo summary for {binary}")
+            binaries.add(binary)
+            tests += int(summary[1]) + int(summary[2])
+            binary = None
+    if binary is not None:
+        raise ValueError(f"missing Cargo summary for {binary}")
+    return {"binaries": len(binaries), "tests": tests}
+
+
+def count_go(report):
+    packages = set()
+    actions = {
+        "start",
+        "run",
+        "pause",
+        "cont",
+        "output",
+        "pass",
+        "fail",
+        "skip",
+        "bench",
+    }
+    for line in report.read_text().splitlines():
+        event = json.loads(line)
+        action = event["Action"]
+        if action == "build-output":
+            name(event["ImportPath"])
+            continue
+        if action not in actions:
+            raise ValueError(f"unexpected Go action {action}")
+        package = name(event["Package"])
+        if action == "pass" and "Test" not in event:
+            packages.add(package)
+    return {"packages": len(packages)}
+
+
+def count_pytest(report):
+    root = ET.parse(report).getroot()
+    if root.tag not in {"testsuites", "testsuite"}:
+        raise ValueError("expected pytest JUnit XML")
+    files = set()
+    for test in root.iter("testcase"):
+        file = name(test.attrib["file"])
+        if test.find("skipped") is None:
+            files.add(file)
+    return {"files": len(files)}
+
+
+def count_vitest(report):
+    result = json.loads(report.read_text())
+    if result["success"] is not True:
+        raise ValueError("Vitest did not report success")
+    files = set()
+    for suite in result["testResults"]:
+        file = name(suite["name"])
+        assertions = [test["status"] for test in suite["assertionResults"]]
+        if not set(assertions) <= {
+            "passed",
+            "failed",
+            "pending",
+            "todo",
+            "skipped",
+            "disabled",
+        }:
+            raise ValueError("unexpected Vitest assertion status")
+        if "passed" in assertions or "failed" in assertions:
+            files.add(file)
+    return {"files": len(files)}
+
+
+RUNNERS = {
+    "go-coverage": ("go", count_go),
+    "go-race": ("go", count_go),
+    "pytest": ("pytest", count_pytest),
+    "cargo-coverage": ("cargo", count_cargo),
+    "vitest": ("vitest", count_vitest),
+}
+UNITS = {
+    "go": {"packages"},
+    "vitest": {"files"},
+    "pytest": {"files"},
+    "cargo": {"binaries", "tests"},
+}
+
+
+def git(*args):
+    return subprocess.run(
+        ["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=False
+    )
+
+
+def read_floor(raw):
+    data = json.loads(raw)
+    if data.keys() != RUNNERS.keys():
+        raise ValueError(f"expected floor entries for {', '.join(RUNNERS)}")
+    for runner, (kind, _) in RUNNERS.items():
+        counts = data[runner]
+        if counts.keys() != UNITS[kind] or any(
+            type(n) is not int or n < 1 for n in counts.values()
+        ):
+            raise ValueError(f"invalid floor for {runner}")
+    return data
+
+
+def read_committed_floor():
+    base = git("merge-base", "HEAD", "origin/main")
+    if base.returncode == 0:
+        old = git("show", f"{base.stdout.strip()}:{FLOOR}")
+        if old.returncode == 0:
+            return read_floor(old.stdout)
+        # Only fall back when the merge-base tree has no floor file.
+        entry = git("ls-tree", base.stdout.strip(), "--", FLOOR)
+        if entry.returncode or entry.stdout:
+            raise ValueError("cannot read merge-base floor")
+    elif (
+        git("show-ref", "--verify", "--quiet", "refs/remotes/origin/main").returncode
+        != 1
+    ):
+        raise ValueError("cannot resolve merge-base with origin/main")
+
+    head = git("show", f"HEAD:{FLOOR}")
+    if head.returncode:
+        raise ValueError("cannot read HEAD floor")
+    return read_floor(head.stdout)
+
+
+def check_report(runner, report):
+    current = read_floor((ROOT / FLOOR).read_text())
+    baseline = read_committed_floor()
+    _, count = RUNNERS[runner]
+    actual = count(report)
+    errors = []
+    for unit, measured in actual.items():
+        branch = current[runner][unit]
+        committed = baseline[runner][unit]
+        floor = max(branch, committed)
+        print(
+            f"{runner} {unit}: ran {measured}, minimum {floor} (branch {branch}, baseline {committed})"
+        )
+        if branch < committed:
+            errors.append(f"{runner} {unit} floor lowered from {committed} to {branch}")
+        if measured < floor:
+            errors.append(f"{runner} {unit} below floor")
+    if errors:
+        raise ValueError(", ".join(errors))
+
+
+def run(runner, command):
+    kind, _ = RUNNERS[runner]
+    with tempfile.TemporaryDirectory(prefix="everyday-gate-report-") as tmp:
+        report = Path(tmp, "report")
+        if kind in {"go", "cargo"}:
+            stderr = subprocess.STDOUT if kind == "cargo" else None
+            with (
+                report.open("wb") as stream,
+                subprocess.Popen(
+                    command, stdout=subprocess.PIPE, stderr=stderr
+                ) as child,
+            ):
+                for line in child.stdout:
+                    stream.write(line)
+                    sys.stdout.buffer.write(line)
+                    sys.stdout.buffer.flush()
+                status = child.wait()
+        else:
+            command = [arg.replace("@REPORT@", str(report)) for arg in command]
+            status = subprocess.run(command, check=False).returncode
+        if status:
+            return status if status > 0 else 128 - status
+        check_report(runner, report)
+    return 0
+
+
+def main():
+    args = sys.argv[1:]
+    try:
+        if len(args) == 3 and args[0] == "--check":
+            _, runner, report = args
+            check_report(runner, Path(report))
+            return 0
+        if len(args) >= 3 and args[1] == "--":
+            return run(args[0], args[2:])
+        raise ValueError(
+            "usage: check-everyday-gate-report RUNNER -- COMMAND [ARG ...]"
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ET.ParseError,
+    ) as error:
+        print(f"everyday gate report: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

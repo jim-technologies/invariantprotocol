@@ -4,7 +4,7 @@ set -euo pipefail
 # Exercise the actual guard and dry-run Makefile in an isolated fixture.
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/check-everyday-gate.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
-for path in typescript/vitest.config.ts python/pyproject.toml GNUmakefile Makefile .flox/env.json package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock go.mod; do
+for path in everyday-gate-floor.json scripts/check-everyday-gate-report typescript/vitest.config.ts python/pyproject.toml GNUmakefile Makefile .flox/env.json package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock go.mod; do
   mkdir -p "$fixture/$(dirname "$path")"
   cp -R "$path" "$fixture/$path"
 done
@@ -150,17 +150,17 @@ check 'fail:go.mod (paths) changed.' 'R11 requires the existing Go module path' 
 mv saved-go-mod ./go.mod
 
 mutate fail 'everyday race uses -count=1' Makefile \
-  '	GOFLAGS=-mod=readonly go test -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' "$@"
 mutate fail 'everyday coverage hardcodes -count=1' scripts/coverage_go.sh \
-  'go test "$@"' \
-  'go test -count=1 "$@"' "$@"
+  'go test -json "$@"' \
+  'go test -json -count=1 "$@"' "$@"
 mutate fail 'everyday uses the space form' Makefile \
-  '	GOFLAGS=-mod=readonly go test -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -count 1 -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count 1 -race ./...' "$@"
 mutate fail 'everyday sets GOFLAGS=-count=1' Makefile \
-  '	GOFLAGS=-mod=readonly go test -race ./...' \
-  '	GOFLAGS=-count=1 go test -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...' \
+  '	GOFLAGS=-count=1 scripts/check-everyday-gate-report go-race -- go test -json -race ./...' "$@"
 mutate fail 'validate prerequisite runs uncached' Makefile \
   'validate: ## Run the everyday gate.' \
   'validate: race-go ## Run the everyday gate.' "$@"
@@ -168,17 +168,17 @@ mutate fail 'everyday installs WebKit' Makefile \
   $'race-go-cached\n' \
   $'race-go-cached\n\tpnpm exec playwright install chromium webkit\n' "$@"
 mutate fail 'full race loses -count=1' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...' "$@"
 mutate fail 'full coverage loses -count=1' Makefile \
   'scripts/coverage_go.sh -count=1' \
   scripts/coverage_go.sh "$@"
 mutate fail 'coverage helper drops forwarded flags' scripts/coverage_go.sh \
-  'go test "$@"' \
+  'go test -json "$@"' \
   'go test' "$@"
 mutate pass 'full-only adds verbosity' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race -v ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race -v ./...' "$@"
 # shellcheck disable=SC2016 # Match literal Make syntax.
 mutate fail 'release drops full validation' Makefile \
   '	$(MAKE) validate-full' \
@@ -212,15 +212,15 @@ mutate fail 'CI skips validation conditionally' .github/workflows/ci.yml \
   '        run: flox activate -- make validate-full
         if: false' "$@"
 mutate fail 'everyday quotes the uncached GOFLAGS' Makefile \
-  'GOFLAGS=-mod=readonly go test -race' \
-  'GOFLAGS="-count=1" go test -race' "$@"
+  'GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race' \
+  'GOFLAGS="-count=1" scripts/check-everyday-gate-report go-race -- go test -json -race' "$@"
 mutate pass 'full accepts a positive count of ten' Makefile \
-  'go test -count=1 -race' \
-  'go test -count=10 -race' "$@"
+  'go test -json -count=1 -race' \
+  'go test -json -count=10 -race' "$@"
 # shellcheck disable=SC2016 # Match literal Makefile or workflow syntax.
 mutate fail 'coverage helper shifts away the count flag' scripts/coverage_go.sh \
-  'go test "$@"' \
-  'shift; go test "$@"' "$@"
+  'go test -json "$@"' \
+  'shift; go test -json "$@"' "$@"
 mutate pass 'coverage helper accepts a positive count of ten' Makefile \
   'scripts/coverage_go.sh -count=1' \
   'scripts/coverage_go.sh -count=10' "$@"
@@ -271,14 +271,14 @@ mutate pass 'renamed CI job passes with refreshed pins' .github/workflows/ci.yml
   '  validate:' \
   '  gate_2:' "$@"
 mutate fail 'full Go test cannot filter tests' Makefile \
-  'go test -count=1 -race ./...' \
-  'go test -count=1 -race -run=Nothing ./...' "$@"
+  'go test -json -count=1 -race ./...' \
+  'go test -json -count=1 -race -run=Nothing ./...' "$@"
 mutate fail 'full Go test cannot narrow packages' Makefile \
-  'go test -count=1 -race ./...' \
-  'go test -count=1 -race ./internal/...' "$@"
+  'go test -json -count=1 -race ./...' \
+  'go test -json -count=1 -race ./internal/...' "$@"
 mutate fail 'everyday rejects namespaced hex count' Makefile \
-  'go test -race ./...' \
-  'go test --test.count=+0x1 -race ./...' "$@"
+  'go test -json -race ./...' \
+  'go test -json --test.count=+0x1 -race ./...' "$@"
 mutate fail 'GOFLAGS export cannot narrow tests' Makefile \
   '.DEFAULT_GOAL := help' \
   'export GOFLAGS := -mod=readonly -short
@@ -288,8 +288,8 @@ mutate pass 'release prerequisites can reorder shared checks' Makefile \
   'release: public-surface ##' "$@"
 
 mutate 'fail:error-ignoring or forced recipe prefix' 'X1 full line failure ignored with a spaced prefix (@ @ -)' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	@ @ -GOFLAGS=-mod=readonly go test -count=1 -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	@ @ -GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' "$@"
 mutate 'fail:error-ignoring or forced recipe prefix' 'X2 release prerequisite forces the publisher under -n (@ @ +pub)' Makefile \
   '
 release:' \
@@ -298,8 +298,8 @@ prepub:
 	@ @ +scripts/release.sh
 release: prepub' "$@"
 mutate 'fail:Makefile (validate-full) changed.' 'X3 full line masked with || echo flaky' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./... || echo flaky' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./... || echo flaky' "$@"
 mutate 'fail:Release must complete full validation before its one publisher.' 'X5 release prerequisite runs the publisher through bash before validation' Makefile \
   '
 release:' \
@@ -336,14 +336,14 @@ mutate 'fail' 'X4 validate-full drops verify-generate' Makefile \
   'validate-full: check-everyday-gate validate-static verify-generate' \
   'validate-full: check-everyday-gate validate-static' "$@"
 mutate 'fail' 'X7 full go test adds -n (print only)' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -count=1 -n -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -n -race ./...' "$@"
 mutate 'fail' 'X7 full go test adds -exec=true' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -count=1 -exec=true -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -exec=true -race ./...' "$@"
 mutate 'fail' 'X7 full go test adds -c -o=/dev/null (compile only)' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -count=1 -c -o=/dev/null -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -c -o=/dev/null -race ./...' "$@"
 mutate 'fail:GOFLAGS may only set -mod' 'X6 export GOFLAGS ::= -mod=readonly -short' Makefile \
   '.DEFAULT_GOAL := help' \
   'export GOFLAGS ::= -mod=readonly -short
@@ -367,8 +367,8 @@ mutate 'fail:unsafe Make directive or special Make variable' 'X14 release needs 
   'release: ##' \
   'release: $(if $(findstring n,$(MFLAGS)),validate-full) ##' "$@"
 mutate 'fail:error-ignoring or forced recipe prefix' 'S5 plain error-ignoring prefix on full validation' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	-GOFLAGS=-mod=readonly go test -count=1 -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	-GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' "$@"
 # shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
 mutate 'fail:recursive Make must be a standalone gate command' 'S5 chained recursive Make in a release prerequisite' Makefile \
   '
@@ -378,8 +378,8 @@ prepub:
 	$(MAKE) validate-full && scripts/release.sh
 release: prepub' "$@"
 mutate 'fail:Validation must propagate failures.' 'S5 masking on full validation' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./... || true' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./... || true' "$@"
 # shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
 mutate 'fail:release prerequisites must be literal' 'S2 release prerequisites cannot use a Make expansion' Makefile \
   'release: ##' \
@@ -457,8 +457,8 @@ check pass 'B1 installed dependencies keep the existing plan pins' "$@"
 rm -r node_modules
 # shellcheck disable=SC2016 # Match literal Make syntax.
 mutate 'fail:recipe must not start with a Make expansion' 'B2 expanded prefix cannot ignore a full-test error' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
-  '	$(empty)-GOFLAGS=-mod=readonly go test -count=1 -race ./...' "$@"
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	$(empty)-GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' "$@"
 # shellcheck disable=SC2016 # Match literal Make syntax.
 mutate 'fail:recipe must not start with a Make expansion' 'B2 release prerequisite cannot force a recipe during planning' Makefile \
   '
@@ -476,9 +476,9 @@ probe-prefix:
 	$(empty)+touch publisher-ran' "$@"
 # shellcheck disable=SC2016 # Match literal Make syntax.
 mutate 'fail:multi-line define is not allowed' 'B2 multi-line variable cannot inject a recipe prefix' Makefile \
-  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
   '	@echo $(probe)
-	GOFLAGS=-mod=readonly go test -count=1 -race ./...
+	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...
 
 private define probe
 normal
@@ -854,5 +854,276 @@ else
   printf 'FAIL R10 expected both Flox re-pin notices\n%s\n' "$repin_output" >&2
   failures=$((failures + 1))
 fi
+
+mutate 'fail:everyday-gate-floor.json (bytes) changed.' 'R13 pins the floor file' everyday-gate-floor.json \
+  '{' $'{\n' "$@"
+mutate 'fail:scripts/check-everyday-gate-report (bytes) changed.' 'R13 pins the report checker' scripts/check-everyday-gate-report \
+  'import json' $'import json\n# modified checker' "$@"
+
+# Synthetic reports exercise the post-run check without the configuration pins.
+python3 - <<'R13_REPORT_TEST' || failures=$((failures + 1))
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path.cwd()
+fixture = root / "report-fixture"
+fixture.mkdir()
+os.chdir(fixture)
+floor = Path("everyday-gate-floor.json")
+script = Path("scripts/check-everyday-gate-report")
+script.parent.mkdir()
+if (root / script).exists():
+    script.write_bytes((root / script).read_bytes())
+    script.chmod(0o755)
+report = Path("report")
+minimum = json.loads((root / floor).read_text())
+units = {
+    "go-wait": "go",
+    "go-race": "go",
+    "go-coverage": "go",
+    "vitest": "vitest",
+    "vitest-unit": "vitest",
+    "vitest-storybook": "vitest",
+    "pytest": "pytest",
+    "cargo": "cargo",
+    "cargo-coverage": "cargo",
+}
+
+
+def git(*args):
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Gate test",
+            "-c",
+            "user.email=gate-test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            *args,
+        ],
+        check=True,
+    )
+
+
+def commit(data):
+    floor.write_text(json.dumps(data))
+    git("add", str(floor))
+    git("commit", "-qm", "Record synthetic floor")
+
+
+def counts(delta=0):
+    return {
+        runner: {unit: n + delta for unit, n in threshold.items()}
+        for runner, threshold in minimum.items()
+    }
+
+
+def report_text(runner, *, packages=3, files=3, binaries=3, tests=3):
+    match units[runner]:
+        case "go":
+            passed = [
+                json.dumps({"Action": "pass", "Package": f"example/p{i}"})
+                for i in range(packages)
+            ]
+            return "\n".join(
+                [*passed, '{"Action":"skip","Package":"example/no-tests"}']
+            )
+        case "vitest":
+            return json.dumps(
+                {
+                    "success": True,
+                    "testResults": [
+                        {
+                            "name": f"test-{i}.ts",
+                            "assertionResults": [{"status": "passed"}],
+                        }
+                        for i in range(files)
+                    ],
+                }
+            )
+        case "pytest":
+            cases = "".join(
+                f'<testcase file="tests/test_{i}.py" />' for i in range(files)
+            )
+            return f"<testsuites><testsuite>{cases}</testsuite></testsuites>"
+        case "cargo":
+            summaries = []
+            for i in range(binaries):
+                passed = tests if i == 0 else 0
+                summaries.extend(
+                    (
+                        f"     Running unittests src/lib.rs (target/debug/deps/unit-{i})",
+                        (
+                            f"test result: ok. {passed} passed; 0 failed; 1 ignored; "
+                            "0 measured; 0 filtered out; finished in 0.00s"
+                        ),
+                    )
+                )
+            summaries.extend(
+                (
+                    "   Doc-tests example",
+                    (
+                        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; "
+                        "0 filtered out; finished in 0.00s"
+                    ),
+                )
+            )
+            return "\n".join(summaries)
+    raise AssertionError(runner)
+
+
+failures = 0
+
+
+def check(label, args, status, diagnostic):
+    global failures
+    if script.exists():
+        result = subprocess.run(
+            [str(script), *args],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        actual, output = result.returncode, result.stdout
+    else:
+        actual, output = 127, f"{script} is absent"
+    if actual == status and diagnostic in output:
+        print(f"PASS R13 {label}")
+    else:
+        failures += 1
+        print(
+            f"FAIL R13 {label} (status {actual}, wanted {status} and {diagnostic!r})\n{output}"
+        )
+
+
+def probe(runner, label, text, status, diagnostic):
+    report.write_text(text)
+    check(f"{runner}: {label}", ["--check", runner, str(report)], status, diagnostic)
+
+
+# Use small floors so all fixtures exercise the runtime check in isolation.
+minimum = {
+    runner: {unit: 3 for unit in threshold} for runner, threshold in minimum.items()
+}
+git("init", "-q", "--template=", "-b", "main")
+git("commit", "--allow-empty", "-qm", "Create pre-floor history")
+git("update-ref", "refs/remotes/origin/main", "HEAD")
+commit(minimum)
+for runner in minimum:
+    probe(runner, "HEAD fallback passes", report_text(runner), 0, "minimum 3")
+
+git("update-ref", "refs/remotes/origin/main", "HEAD")
+git("switch", "-qc", "proposed")
+for runner, kind in units.items():
+    if runner not in minimum:
+        continue
+    bad = ["--check", runner, str(report)]
+    report.unlink(missing_ok=True)
+    check(f"{runner}: missing report", bad, 1, "No such file")
+    probe(runner, "unparseable report", "broken report", 1, "everyday gate report:")
+    if kind == "go":
+        probe(
+            runner,
+            "B1 ignored package",
+            report_text(runner, packages=2),
+            1,
+            "packages below floor",
+        )
+    elif kind == "vitest":
+        probe(
+            runner,
+            "B2 include nothing",
+            report_text(runner, files=0),
+            1,
+            "files below floor",
+        )
+        empty = '{"success":true,"testResults":[{"name":"one","assertionResults":[{"status":"skipped"}]}]}'
+        probe(runner, "skipped assertion earns no credit", empty, 1, "ran 0")
+    elif kind == "pytest":
+        probe(
+            runner,
+            "B3 pytest config narrows discovery",
+            report_text(runner, files=1).replace(
+                '<testcase file="tests/test_0.py" />',
+                '<testcase file="tests/test_0.py" />' * 3,
+            ),
+            1,
+            "files below floor",
+        )
+    elif kind == "cargo":
+        probe(
+            runner,
+            "B3 disabled test target",
+            report_text(runner, binaries=2),
+            1,
+            "binaries below floor",
+        )
+        probe(
+            runner,
+            "ignored tests and doctests cannot meet binary test count",
+            report_text(runner, tests=2),
+            1,
+            "tests below floor",
+        )
+
+    # Drive the normal runner entry point with synthetic data, preserving the
+    # command's failure status and checking the completed report on success.
+    if kind in {"go", "cargo"}:
+        command = [
+            sys.executable,
+            "-c",
+            "import sys; print(sys.argv[1])",
+            report_text(runner),
+        ]
+    else:
+        command = [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; import sys; Path(sys.argv[1]).write_text(sys.argv[2])",
+            "@REPORT@",
+            report_text(runner),
+        ]
+    check(
+        f"{runner}: runner report checked after exit",
+        [runner, "--", *command],
+        0,
+        "minimum 3",
+    )
+    check(
+        f"{runner}: runner exit preserved",
+        [runner, "--", sys.executable, "-c", "raise SystemExit(23)"],
+        23,
+        "",
+    )
+
+commit(counts(-1))
+for runner in minimum:
+    probe(
+        runner,
+        "committed lowered floor refused",
+        report_text(runner),
+        1,
+        "floor lowered",
+    )
+commit(counts(1))
+for runner in minimum:
+    probe(runner, "raised floor applies", report_text(runner), 1, "below floor")
+    probe(
+        runner,
+        "raised floor passes",
+        report_text(runner, packages=4, files=4, binaries=4, tests=4),
+        0,
+        "minimum 4",
+    )
+
+sys.exit(bool(failures))
+R13_REPORT_TEST
 
 ((failures == 0))

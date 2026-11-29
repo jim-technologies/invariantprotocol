@@ -306,7 +306,7 @@ check_goflags() {
       value = substr($0, RSTART + RLENGTH)
       sub(/[[:space:]]+#.*/, "", value)
       sub(/[[:space:]]+$/, "", value)
-      if ($0 ~ /^\t/ && $0 !~ /^[^=]*GOFLAGS[[:space:]]/) sub(/[[:space:]]+(go|govulncheck)[[:space:]].*$/, "", value)
+      if ($0 ~ /^\t/ && $0 !~ /^[^=]*GOFLAGS[[:space:]]/) sub(/[[:space:]]+(scripts\/check-everyday-gate-report[[:space:]]+go-race[[:space:]]+--[[:space:]]+)?(go|govulncheck)[[:space:]].*$/, "", value)
       if (value !~ /^(-mod=(readonly|mod|vendor)|"-mod=(readonly|mod|vendor)"|\047-mod=(readonly|mod|vendor)\047)$/) {
         print FILENAME ":" FNR ": GOFLAGS may only set -mod" > "/dev/stderr"
         bad = 1
@@ -458,6 +458,14 @@ while IFS= read -r config; do
   config=${config#./}
   pins+=$'\n'"$(byte_pin_record "$config (bytes)" "$config")"
 done <<<"$vitest_config_paths"
+
+for artifact in everyday-gate-floor.json scripts/check-everyday-gate-report; do
+  if [[ ! -f "$artifact" || -L "$artifact" ]]; then
+    printf 'Expected a regular file at %s.\n' "$artifact" >&2
+    exit 1
+  fi
+  pins+=$'\n'"$(byte_pin_record "$artifact (bytes)" "$artifact")"
+done
 
 if [[ "$pin_mode" == write ]]; then
   printf '%s\n' "$pins" >scripts/everyday-gate.sha256
