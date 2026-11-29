@@ -4,17 +4,29 @@ set -euo pipefail
 # Exercise the actual guard and dry-run Makefile in an isolated fixture.
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/check-everyday-gate.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
-for path in Makefile package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh .github/workflows/ci.yml; do
+for path in Makefile package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml; do
   mkdir -p "$fixture/$(dirname "$path")"
   cp -R "$path" "$fixture/$path"
 done
 cd "$fixture"
+
+cat >scripts/release.sh <<'STUB'
+#!/bin/sh
+touch publisher-ran
+exit 1
+STUB
+chmod +x scripts/release.sh
 
 failures=0
 check() {
   local expected=$1 label=$2 output status=0 actual=pass
   shift 2
   output=$(scripts/check-everyday-gate "$@" 2>&1) || status=$?
+  if [[ -e publisher-ran ]]; then
+    printf 'FAIL %s: dry run executed the publisher\n' "$label" >&2
+    failures=$((failures + 1))
+    rm publisher-ran
+  fi
   case $status in
     0) actual=pass ;;
     1) actual=fail ;;
@@ -42,7 +54,14 @@ mutate() {
   fi
   changed=${original/"$before"/"$after"}
   printf '%s' "${changed%.}" >"$file"
-  check "$expected" "$label" "$@"
+  if [[ "$expected" == pass && "$file" == .github/workflows/ci.yml && -f scripts/everyday-gate.sha256 ]]; then
+    cp scripts/everyday-gate.sha256 saved-pins
+    "$1" --no-print-directory pin-everyday-gate
+    check "$expected" "$label" "$@"
+    mv saved-pins scripts/everyday-gate.sha256
+  else
+    check "$expected" "$label" "$@"
+  fi
   printf '%s' "${original%.}" >"$file"
 }
 
@@ -119,5 +138,67 @@ mutate fail 'coverage helper shifts away the count flag' scripts/coverage_go.sh 
 mutate pass 'coverage helper accepts a positive count of ten' Makefile \
   'scripts/coverage_go.sh -count=1' \
   'scripts/coverage_go.sh -count=10' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make or shell syntax.
+mutate fail 'recursive dry run must never invoke publisher' Makefile \
+  '	scripts/release.sh' \
+  '	$(MAKE) validate-full && scripts/release.sh' "$@"
+mutate fail 'release must not push before validation' Makefile \
+  '	scripts/release.sh' \
+  '	git push origin HEAD:refs/tags/v0.0.0-probe
+	scripts/release.sh' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate fail 'release rejects ignored recursive errors' Makefile \
+  '	scripts/release.sh' \
+  '	-$(MAKE) validate-full
+	scripts/release.sh' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate fail 'release rejects make ignore-errors option' Makefile \
+  '	scripts/release.sh' \
+  '	$(MAKE) --ignore-errors validate-full
+	scripts/release.sh' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate fail 'release rejects a recursive fallback' Makefile \
+  '	scripts/release.sh' \
+  '	$(MAKE) validate-full || true
+	scripts/release.sh' "$@"
+mutate fail 'Make cannot ignore every error' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.IGNORE:
+.DEFAULT_GOAL := help' "$@"
+mutate fail 'Make cannot change flags or detect dry runs' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'MAKEFLAGS += -i
+.DEFAULT_GOAL := help' "$@"
+mutate fail 'Make cannot combine recipes in one shell' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.ONESHELL:
+.DEFAULT_GOAL := help' "$@"
+mutate fail 'full gate requires the guard' Makefile \
+  'validate-full: check-everyday-gate' \
+  'validate-full:' "$@"
+mutate fail 'CI custom shell requires a visible pin change' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        shell: true {0}
+        run: flox activate -- make validate-full' "$@"
+mutate pass 'renamed CI job passes with refreshed pins' .github/workflows/ci.yml \
+  '  validate:' \
+  '  gate_2:' "$@"
+mutate fail 'full Go test cannot filter tests' Makefile \
+  'go test -count=1 -race ./...' \
+  'go test -count=1 -race -run=Nothing ./...' "$@"
+mutate fail 'full Go test cannot narrow packages' Makefile \
+  'go test -count=1 -race ./...' \
+  'go test -count=1 -race ./internal/...' "$@"
+mutate fail 'everyday rejects namespaced hex count' Makefile \
+  'go test -race ./...' \
+  'go test --test.count=+0x1 -race ./...' "$@"
+mutate fail 'GOFLAGS export cannot narrow tests' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'export GOFLAGS := -mod=readonly -short
+.DEFAULT_GOAL := help' "$@"
+mutate pass 'release prerequisites can reorder shared checks' Makefile \
+  'release: validate-full ##' \
+  'release: public-surface validate-full ##' "$@"
 
 ((failures == 0))

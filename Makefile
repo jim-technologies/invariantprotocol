@@ -35,7 +35,7 @@ check-everyday-gate: ## Check validation direction and run the guard self-test.
 validate-everyday: validate-static verify-generate coverage-go-cached coverage-python coverage-rust coverage-typescript race-go-cached
 
 .PHONY: coverage-go-cached race-go-cached
-validate-full: validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
+validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
 
 validate-static: version-check parity fmt-check lint typecheck proto-comments breaking release-test public-surface go-mod-check ## Run the static slice of validate: formatting, lint, type, schema, breaking-change, release-guard, and policy checks.
 
@@ -201,3 +201,7 @@ breaking: ## Check proto breaking changes against the previous release tag (a pu
 verify-generate: node_modules/.package-lock.json ## Verify generated build artifacts are committed, then compile the imported OpenAPI fixture.
 	scripts/verify_generate.sh
 	scripts/check_openapi_codegen.sh
+
+.PHONY: pin-everyday-gate
+pin-everyday-gate: ## Refresh reviewed CI and validation pins.
+	@scripts/check-everyday-gate --pin "$(MAKE_COMMAND)"

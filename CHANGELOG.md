@@ -13,6 +13,7 @@ but never silent wire-behavior regressions.
 - Use cached Go race tests in the everyday gate and uncached race tests in the release and CI gate.
   Check both gate modes with mutation-tested release and CI plan guards.
   Verify release order, required CI steps and uncached Go test flags.
+  Reject masked failures and narrowed full test runs, and pin the CI workflow.
 
 ## v0.17.1 — 2026-11-24
 
