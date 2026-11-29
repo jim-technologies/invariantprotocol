@@ -913,6 +913,11 @@ def git(*args):
     )
 
 
+def approve(data):
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+    git("config", "--local", approval_key, json.dumps({"tree": tree, "floor": data}))
+
+
 def commit(data):
     floor.write_text(json.dumps(data))
     git("add", str(floor))
@@ -955,29 +960,10 @@ def report_text(runner, *, packages=3, files=3, binaries=3, tests=3):
             )
             return f"<testsuites><testsuite>{cases}</testsuite></testsuites>"
         case "cargo":
-            summaries = []
-            for i in range(binaries):
-                passed = tests if i == 0 else 0
-                summaries.extend(
-                    (
-                        f"     Running unittests src/lib.rs (target/debug/deps/unit-{i})",
-                        *(f"test sample_{j} ... ok" for j in range(passed)),
-                        (
-                            f"test result: ok. {passed} passed; 0 failed; 1 ignored; "
-                            "0 measured; 0 filtered out; finished in 0.00s"
-                        ),
-                    )
-                )
-            summaries.extend(
-                (
-                    "   Doc-tests example",
-                    (
-                        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; "
-                        "0 filtered out; finished in 0.00s"
-                    ),
-                )
-            )
-            return "\n".join(summaries)
+            return json.dumps({
+                f"unit-{i}": [f"sample_{j}" for j in range(tests)] if i == 0 else []
+                for i in range(binaries)
+            })
     raise AssertionError(runner)
 
 
@@ -1015,6 +1001,42 @@ def probe(runner, label, text, status, diagnostic):
 minimum = {
     runner: {unit: 3 for unit in threshold} for runner, threshold in minimum.items()
 }
+Path("go.mod").write_text("module example\ngo 1.22\n")
+for index in range(4):
+    directory = Path(f"p{index}")
+    directory.mkdir()
+    (directory / "named_test.go").write_text(
+        f"package p{index}\nimport \"testing\"\nfunc TestPass(t *testing.T) {{}}\n"
+    )
+
+tool_bin = fixture / "tools"
+tool_bin.mkdir()
+cargo = tool_bin / "cargo"
+cargo.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+if sys.argv[1:3] == ["llvm-cov", "show-env"]:
+    print("export CARGO_LLVM_COV_TARGET_DIR=target")
+    raise SystemExit()
+for binary in sorted(pathlib.Path(".").glob("unit-*")):
+    print(json.dumps(dict(
+        reason="compiler-artifact", profile=dict(test=True), executable=str(binary.resolve()),
+        manifest_path=str(pathlib.Path("Cargo.toml").resolve()),
+    )))
+""")
+cargo.chmod(0o755)
+os.environ["PATH"] = f"{tool_bin}:{os.environ['PATH']}"
+for index in range(3):
+    binary = Path(f"unit-{index}")
+    binary.write_text(f"""#!{sys.executable}
+import sys
+if "--ignored" not in sys.argv and {index} == 0:
+    for test in range(3):
+        print("sample_%d: test" % test)
+if {index} == 0:
+    print("excluded: test")
+""")
+    binary.chmod(0o755)
+
 git("init", "-q", "--template=", "-b", "main")
 git("commit", "--allow-empty", "-qm", "Create pre-floor history")
 git("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -1038,6 +1060,14 @@ for runner, kind in units.items():
             report_text(runner).replace(', "Test": "TestPass"', ""),
             1,
             "ran 0",
+        )
+        probe(
+            runner, "skipped declared Go tests earn no credit",
+            report_text(runner).replace('"pass"', '"skip"'), 1, "ran 0",
+        )
+        probe(
+            runner, "undeclared Go tests earn no credit",
+            report_text(runner).replace("TestPass", "TestMissing"), 1, "ran 0",
         )
         probe(
             runner,
@@ -1097,13 +1127,7 @@ for runner, kind in units.items():
             "files below floor",
         )
     elif kind == "cargo":
-        valid = report_text(runner)
-        forged = valid.replace("3 passed", "1001 passed", 1)
-        probe(runner, "Cargo forged summary refused", forged, 1, "unexpected Cargo summary")
-        duplicate = valid.replace("unit-1)", "unit-0)")
-        probe(runner, "Cargo duplicate binary refused", duplicate, 1, "Cargo summary")
-        malformed = valid.replace("test result: ok.", "test result: malformed.", 1)
-        probe(runner, "Cargo malformed summary refused", malformed, 1, "Cargo summary")
+        probe(runner, "Cargo inventory must be an object", "[]", 1, "expected Cargo test inventory")
         probe(
             runner,
             "B3 disabled test target",
@@ -1148,6 +1172,32 @@ for runner, kind in units.items():
         0,
         "minimum 3",
     )
+    if kind == "cargo":
+        Path("unit-2").unlink()
+        check(
+            f"{runner}: runtime text cannot add binaries",
+            [runner, "--", sys.executable, "-c", "print('test result: misleading console output')"],
+            1,
+            "binaries below floor",
+        )
+        # Restore the third inventory target for any subsequent case.
+        Path("unit-2").write_bytes(Path("unit-1").read_bytes())
+        Path("unit-2").chmod(0o755)
+    if kind in {"go", "cargo"}:
+        writer = "print(sys.argv[2])"
+        arguments = [report_text(runner)]
+    else:
+        writer = "Path(sys.argv[2]).write_text(sys.argv[3])"
+        arguments = ["@REPORT@", report_text(runner)]
+    check(
+        f"{runner}: floors are captured before the runner",
+        [runner, "--", sys.executable, "-c",
+         "import sys; from pathlib import Path; "
+         "Path('everyday-gate-floor.json').write_text(sys.argv[1]); " + writer,
+         json.dumps(counts(1)), *arguments],
+        0, "minimum 3",
+    )
+    floor.write_text(json.dumps(counts()))
     check(
         f"{runner}: runner exit preserved",
         [runner, "--", sys.executable, "-c", "raise SystemExit(23)"],
@@ -1172,8 +1222,12 @@ for runner in minimum:
     probe(runner, "injected Git config cannot approve deletion", reduced, 1, "floor lowered")
     for key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
         del os.environ[key]
-    git("config", "--local", approval_key, json.dumps(counts(-1)))
+    approve(counts(-1))
     probe(runner, "deleted test approved by root", reduced, 0, "minimum 2")
+    git("config", "--local", "--add", approval_key, "")
+    probe(runner, "additional approval value refused", reduced, 1, "single root approval")
+    git("config", "--local", "--unset-all", approval_key)
+    approve(counts(-1))
     probe(
         runner,
         "approved floor still enforced",
@@ -1181,7 +1235,7 @@ for runner in minimum:
         1,
         "below floor",
     )
-    git("config", "--local", approval_key, json.dumps(counts()))
+    approve(counts())
     probe(runner, "approval for different floor refused", reduced, 1, "must match")
     git("config", "--local", "--unset-all", approval_key)
 
@@ -1193,7 +1247,7 @@ git("update-ref", "refs/remotes/origin/main", "HEAD")
 git("switch", "-qc", "updated-runners")
 commit(counts())
 probe(runner, "changed runner list refused without approval", report_text(runner), 1, approval_key)
-git("config", "--local", approval_key, json.dumps(counts()))
+approve(counts())
 probe(runner, "changed runner list approved by root", report_text(runner), 0, "minimum 3")
 git("config", "--local", "--unset-all", approval_key)
 git("switch", "-q", "proposed")
@@ -1218,6 +1272,32 @@ tag.write_text(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
 probe(runner, "ambiguous origin/main cannot lower floor", report_text(runner), 1, "floor lowered")
 tag.unlink()
 
+# Git environment overrides cannot redirect metadata lookup.
+os.environ["GIT_DIR"] = str(fixture / "does-not-exist")
+try:
+    probe(runner, "Git directory override ignored", report_text(runner), 1, "floor lowered")
+finally:
+    del os.environ["GIT_DIR"]
+
+# Approval for one tree must never authorize a different tree at the same floor.
+approve(counts(-1))
+Path("tree-change").touch()
+git("add", "tree-change")
+git("commit", "-qm", "Change tree without changing floor")
+probe(runner, "approval for another tree refused", report_text(runner), 1, "must match")
+git("config", "--local", "--unset-all", approval_key)
+
+# The old branch point lacks a floor, while the trusted main tip has one.
+git("switch", "-qc", "old-base", "main~2")
+commit(counts(-1))
+reduced = report_text(runner, packages=2, files=2, binaries=2, tests=2)
+probe(runner, "old base cannot choose its own floor", reduced, 1, "below floor")
+
+git("rm", "-q", str(floor))
+git("commit", "-qm", "Remove branch floor")
+probe(runner, "missing branch floor uses main", report_text(runner), 0, "minimum 3")
+git("switch", "-q", "proposed")
+
 # A shallow boundary after the trusted floor hides the real merge-base.
 shallow = Path(".git/shallow")
 shallow.write_text(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
@@ -1240,7 +1320,7 @@ shim.chmod(0o755)
 original_path = os.environ["PATH"]
 os.environ["PATH"] = f"{shim.parent.resolve()}:{original_path}"
 try:
-    probe(runner, "unreadable trusted floor refused", report_text(runner), 1, "cannot read merge-base floor")
+    probe(runner, "unreadable trusted floor refused", report_text(runner), 1, "cannot read committed floor")
 finally:
     os.environ["PATH"] = original_path
 

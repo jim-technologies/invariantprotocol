@@ -21,7 +21,12 @@ but never silent wire-behavior regressions.
   Pin GNU Make’s default entry point and Flox environment metadata, and reject new lock hook exports.
   Pin npm scripts and Go module paths, and refuse alternate project configuration.
   Pin Vitest configuration and protect Go package discovery and Python test settings.
-  Check minimum test counts against the gate runners' reports. Keep floor reductions subject to root approval. Count Go packages with a passing test and check Cargo summaries against test results.
+  Check runner minimums against the floor on `refs/remotes/origin/main` and the branch floor.
+  Root can approve a reduction with a single local `everydayGate.rootFloor` JSON value
+  containing `tree` (from `git rev-parse 'HEAD^{tree}'`) and `floor` (the full proposed
+  `everyday-gate-floor.json` object). Root runs `git config --local --unset-all everydayGate.rootFloor`
+  after the gate, including after failure.
+  Count Go passes for declared tests and inventory non-ignored Rust tests with libtest.
   Keep plans stable, validate explicitly before publishing, and reject hidden Make prefixes and CI failure masking.
 
 ## v0.17.1 — 2026-11-24
