@@ -11,8 +11,9 @@ preflight() {
       bad = 1
     }
     function recipe(command) {
-      sub(/^[[:space:]]*@?[[:space:]]*/, "", command)
-      if (command ~ /^[@+-]*[+-]/) reject("error-ignoring or forced recipe prefix")
+      match(command, /^[[:space:]@+-]*/)
+      if (substr(command, 1, RLENGTH) ~ /[+-]/) reject("error-ignoring or forced recipe prefix")
+      command = substr(command, RLENGTH + 1)
       if (command ~ /[$][(]MAKE[)]|[$][{]MAKE[}]/) {
         if (command !~ /^[$]([(]MAKE[)]|[{]MAKE[}])[[:space:]]+(-k[[:space:]]+)?(check-everyday-gate|validate-everyday|validate-full|release-check)([[:space:]]+VALIDATE_FULL_SLICE=)?[[:space:]]*$/)
           reject("recursive Make must be a standalone gate command")
@@ -35,18 +36,18 @@ preflight() {
       }
     }
     line ~ /^[ ]*#/ { next }
-    line ~ /(^|[^[:alnum:]_])(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES)([^[:alnum:]_]|$)|^[[:space:]]*[.](IGNORE|ONESHELL|RECIPEPREFIX)([[:space:]:+?=]|$)/ {
-      reject("unsafe Make directive or MAKEFLAGS")
+    line ~ /(^|[^[:alnum:]_])(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MFLAGS|MAKELEVEL|MAKECMDGOALS|MAKE_RESTARTS|MAKE_TERMOUT|MAKE_TERMERR)([^[:alnum:]_]|$)|^[[:space:]]*[.](IGNORE|ONESHELL|RECIPEPREFIX)([[:space:]:+?=]|$)/ {
+      reject("unsafe Make directive or special Make variable")
     }
     line ~ /(^|[^$])[$][({](shell|eval|file)[[:space:]]/ {
       reject("Make must not execute functions with side effects during planning")
     }
     line ~ /^\t/ { recipe(line); next }
-    line ~ /(^|[[:space:]])(SHELL|[.]SHELLFLAGS)[[:space:]]*[:+?]?=/ &&
+    line ~ /(^|[[:space:]])(SHELL|[.]SHELLFLAGS)[[:space:]]*(:{1,3}|[+?!])?=/ &&
       line !~ /^(SHELL := bash|[.]SHELLFLAGS := -euo pipefail -c)$/ {
       reject("unexpected Make shell override")
     }
-    line ~ /(^|[[:space:]])MAKE[[:space:]]*[:+?]?=/ ||
+    line ~ /(^|[[:space:]])MAKE[[:space:]]*(:{1,3}|[+?!])?=/ ||
       line ~ /^[[:space:]]*[^#=]+!=/ {
       reject("unsafe Make assignment")
     }
@@ -56,8 +57,9 @@ preflight() {
     { sub(/#.*/, "", line) }
     line ~ /^[[:space:]]*$/ { next }
     {
-      release = line ~ /^release[[:space:]]*:([^=]|$)/
+      release = line ~ /^[[:space:]]*release[[:space:]]*:([^=]|$)/
       if (release && line ~ /;/) reject("release requires separate recipe lines")
+      if (line ~ /^[[:space:]]*(release|release-check)[[:space:]]*:/ && line ~ /[$]/) reject("release prerequisites must be literal")
       if (line ~ /^[^=:#]+:[^=]*;/) {
         sub(/^[^;]*;/, "", line)
         recipe(line)
@@ -96,7 +98,8 @@ check_release_plan() {
       exit (published != 1)
     }
   ' <(printf '%s\n' "$1") <(printf '%s\n' "$2") ||
-    grep -Eq '(^|[;&|[:space:]])((git[[:space:]]+(push|tag))|(gh[[:space:]]+release)|((docker|oras)[[:space:]]+push)|(wrangler[[:space:]]+deploy))([[:space:]]|$)' <<<"$2"; then
+    grep -Eq '(^|[;&|[:space:]])((git[[:space:]]+(push|tag))|(gh[[:space:]]+release)|((docker|oras)[[:space:]]+push)|(wrangler[[:space:]]+deploy))([[:space:]]|$)' <<<"$2" ||
+    grep -Fxv -- "$3" <<<"$2" | grep -E -- "(^|[^[:alnum:]_.-])([.]/)?${4}([^[:alnum:]_.-]|\$)" >/dev/null; then
     echo "Release must complete full validation before its one publisher." >&2
     return 1
   fi
@@ -126,7 +129,7 @@ fi
 check_goflags() {
   awk '
     /^[[:space:]]*#/ { next }
-    match($0, /(^|[[:space:]])GOFLAGS[[:space:]]*[:+?]?=[[:space:]]*/) {
+    match($0, /(^|[[:space:]])GOFLAGS[[:space:]]*(:{1,3}|[+?!])?=[[:space:]]*/) {
       value = substr($0, RSTART + RLENGTH)
       sub(/[[:space:]]+#.*/, "", value)
       sub(/[[:space:]]+$/, "", value)
@@ -163,29 +166,26 @@ check_go_tests() {
   '
 }
 
+check_ci_floor() {
+  local workflow=$1
+  shift
+  if grep -En '^[[:space:]]*(-[[:space:]]+)?continue-on-error[[:space:]]*:' "$workflow" >&2; then
+    echo "CI must propagate validation failures." >&2
+    return 1
+  fi
+  local slice suffix
+  for slice in "$@"; do
+    suffix=${slice:+[[:space:]]+VALIDATE_FULL_SLICE=$slice}
+    if ! grep -Eq "^[[:space:]]*(-[[:space:]]+)?run:[[:space:]]+(flox[[:space:]]+activate[[:space:]]+--[[:space:]]+)?make[[:space:]]+validate-full${suffix}[[:space:]]*$" "$workflow"; then
+      echo "CI must run make validate-full${slice:+ VALIDATE_FULL_SLICE=$slice}." >&2
+      return 1
+    fi
+  done
+}
+
 preflight 'scripts/release.sh' validate-full '' Makefile
 
-workflow=.github/workflows/ci.yml
-pins=$(pin_record "$workflow" "$workflow")
-if [[ "$pin_mode" == write ]]; then
-  printf '%s\n' "$pins" >scripts/everyday-gate.sha256
-  exit 0
-fi
-while IFS= read -r record; do
-  check_pin "$record"
-done <<<"$pins"
 check_goflags Makefile .flox/env/manifest.toml scripts/coverage_go.sh
-
-plan="$(make_plan "$1" validate)"
-# Coverage delegates the Go command to this helper.
-if [[ "$plan" == *scripts/coverage_go.sh* ]]; then
-  plan+=$'\n'"$(cat scripts/coverage_go.sh)"
-fi
-
-if printf '%s\n' "$plan" | grep -Ein -- "(^|[=\"'[:space:]])-{1,2}(test[.])?count[=[:space:]]+[+-]?(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*)([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(firefox|webkit)([^[:alnum:]_]|$)|PLAYWRIGHT_PROJECTS=.?all([^[:alnum:]_]|$)"; then
-  echo "The everyday gate must use cached Go tests and Chromium." >&2
-  exit 1
-fi
 
 check_full() {
   local plan=$1 target=$2
@@ -233,12 +233,41 @@ check_full() {
   fi
 }
 
-full_plan="$(make_plan "$1" validate-full)"
-if ! grep -Eq '^scripts/check-everyday-gate[[:space:]]' <<<"$full_plan"; then
-  echo "Full validation must run check-everyday-gate." >&2
-  exit 1
+full_plan="$(make_plan "$1" validate-full MAKE_COMMAND=make)"
+release_plan="$(make_plan "$1" release MAKE_COMMAND=make)"
+workflow=.github/workflows/ci.yml
+
+if [[ "$pin_mode" == check ]]; then
+  plan="$(make_plan "$1" validate)"
+  # Coverage delegates the Go command to this helper.
+  if [[ "$plan" == *scripts/coverage_go.sh* ]]; then
+    plan+=$'\n'"$(cat scripts/coverage_go.sh)"
+  fi
+
+  if printf '%s\n' "$plan" | grep -Ein -- "(^|[=\"'[:space:]])-{1,2}(test[.])?count[=[:space:]]+[+-]?(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*)([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(firefox|webkit)([^[:alnum:]_]|$)|PLAYWRIGHT_PROJECTS=.?all([^[:alnum:]_]|$)"; then
+    echo "The everyday gate must use cached Go tests and Chromium." >&2
+    exit 1
+  fi
+
+  if ! grep -Eq '^scripts/check-everyday-gate[[:space:]]' <<<"$full_plan"; then
+    echo "Full validation must run check-everyday-gate." >&2
+    exit 1
+  fi
+  check_full "$full_plan" validate-full
+  check_full "$release_plan" release
+  check_release_plan "$full_plan" "$release_plan" 'scripts/release.sh' 'scripts/release[.]sh'
+  check_ci_floor "$workflow" ''
 fi
-release_plan="$(make_plan "$1" release)"
-check_full "$full_plan" validate-full
-check_full "$release_plan" release
-check_release_plan "$full_plan" "$release_plan" 'scripts/release.sh'
+
+pins=$(pin_record "Makefile (validate-full)" <<<"$full_plan")
+pins+=$'\n'"$(pin_record "Makefile (release)" <<<"$release_plan")"
+pins+=$'\n'"$(pin_record "$workflow" "$workflow")"
+pins+=$'\n'"$(pin_record scripts/coverage_go.sh scripts/coverage_go.sh)"
+
+if [[ "$pin_mode" == write ]]; then
+  printf '%s\n' "$pins" >scripts/everyday-gate.sha256
+else
+  while IFS= read -r record; do
+    check_pin "$record"
+  done <<<"$pins"
+fi

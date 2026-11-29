@@ -27,6 +27,9 @@ validate: ## Run the everyday gate.
 	$(MAKE) check-everyday-gate
 	$(MAKE) validate-everyday
 
+# Dry-run safety applies across this Makefile and its inspected includes.
+# Use recursive Make only as a standalone gate command, propagate recipe errors
+# without - or + prefixes, and avoid side-effecting Make functions such as shell.
 .PHONY: check-everyday-gate
 check-everyday-gate: ## Check validation direction and run the guard self-test.
 	@scripts/check-everyday-gate "$(MAKE_COMMAND)"

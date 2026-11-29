@@ -14,6 +14,7 @@ but never silent wire-behavior regressions.
   Check both gate modes with mutation-tested release and CI plan guards.
   Verify release order, required CI steps and uncached Go test flags.
   Reject masked failures and narrowed full test runs, and pin the CI workflow.
+  Pin the full validation and release plans and reject unsafe dry-run recipes and early publisher calls.
 
 ## v0.17.1 — 2026-11-24
 

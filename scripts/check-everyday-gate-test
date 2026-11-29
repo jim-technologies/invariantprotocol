@@ -20,6 +20,12 @@ chmod +x scripts/release.sh
 failures=0
 check() {
   local expected=$1 label=$2 output status=0 actual=pass
+  local diagnostic=${expected#*:}
+  if [[ "$diagnostic" != "$expected" ]]; then
+    expected=${expected%%:*}
+  else
+    diagnostic=''
+  fi
   shift 2
   output=$(scripts/check-everyday-gate "$@" 2>&1) || status=$?
   if [[ -e publisher-ran ]]; then
@@ -34,6 +40,9 @@ check() {
   esac
   if [[ "$actual" != "$expected" ]]; then
     printf 'FAIL %s: expected %s, got %s\n%s\n' "$label" "$expected" "$actual" "$output" >&2
+    failures=$((failures + 1))
+  elif [[ -n "$diagnostic" && "$output" != *"$diagnostic"* ]]; then
+    printf 'FAIL %s: expected diagnostic %s\n%s\n' "$label" "$diagnostic" "$output" >&2
     failures=$((failures + 1))
   else
     printf 'PASS %s (%s)\n' "$label" "$actual"
@@ -54,7 +63,14 @@ mutate() {
   fi
   changed=${original/"$before"/"$after"}
   printf '%s' "${changed%.}" >"$file"
-  if [[ "$expected" == pass && "$file" == .github/workflows/ci.yml && -f scripts/everyday-gate.sha256 ]]; then
+  local repin=0
+  if [[ "$expected" == repin-* ]]; then
+    repin=1
+    expected=${expected#repin-}
+  elif [[ "$expected" == pass && -f scripts/everyday-gate.sha256 ]]; then
+    repin=1
+  fi
+  if ((repin)); then
     cp scripts/everyday-gate.sha256 saved-pins
     "$1" --no-print-directory pin-everyday-gate
     check "$expected" "$label" "$@"
@@ -174,7 +190,7 @@ mutate fail 'Make cannot combine recipes in one shell' Makefile \
   '.DEFAULT_GOAL := help' \
   '.ONESHELL:
 .DEFAULT_GOAL := help' "$@"
-mutate fail 'full gate requires the guard' Makefile \
+mutate 'fail:Full validation must run check-everyday-gate.' 'full gate requires the guard' Makefile \
   'validate-full: check-everyday-gate' \
   'validate-full:' "$@"
 mutate fail 'CI custom shell requires a visible pin change' .github/workflows/ci.yml \
@@ -200,5 +216,168 @@ mutate fail 'GOFLAGS export cannot narrow tests' Makefile \
 mutate pass 'release prerequisites can reorder shared checks' Makefile \
   'release: validate-full ##' \
   'release: public-surface validate-full ##' "$@"
+
+mutate 'fail:error-ignoring or forced recipe prefix' 'X1 full line failure ignored with a spaced prefix (@ @ -)' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	@ @ -GOFLAGS=-mod=readonly go test -count=1 -race ./...' "$@"
+mutate 'fail:error-ignoring or forced recipe prefix' 'X2 release prerequisite forces the publisher under -n (@ @ +pub)' Makefile \
+  '
+release:' \
+  '
+prepub:
+	@ @ +scripts/release.sh
+release: prepub' "$@"
+mutate 'fail:Makefile (validate-full) changed.' 'X3 full line masked with || echo flaky' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./... || echo flaky' "$@"
+mutate 'fail:Release must complete full validation before its one publisher.' 'X5 release prerequisite runs the publisher through bash before validation' Makefile \
+  '
+release:' \
+  '
+prepub:
+	bash scripts/release.sh --early
+release: prepub' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:recursive Make must be a standalone gate command' 'L1 unrelated target uses $(MAKE) build' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+
+scratch-docs:
+	$(MAKE) build
+' "$@"
+mutate 'fail:error-ignoring or forced recipe prefix' 'L2 unrelated clean target uses -rm -f' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+
+scratch-clean:
+	-rm -f scratch.tmp
+' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:Make must not execute functions with side effects during planning' 'L3 a variable uses $(shell git rev-parse)' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+
+SCRATCH_REV := $(shell git rev-parse --short HEAD)
+' "$@"
+mutate 'fail' 'X4 validate-static drops lint' Makefile \
+  'fmt-check lint typecheck' \
+  'fmt-check typecheck' "$@"
+mutate 'fail' 'X4 validate-full drops verify-generate' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate' \
+  'validate-full: check-everyday-gate validate-static' "$@"
+mutate 'fail' 'X7 full go test adds -n (print only)' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -count=1 -n -race ./...' "$@"
+mutate 'fail' 'X7 full go test adds -exec=true' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -count=1 -exec=true -race ./...' "$@"
+mutate 'fail' 'X7 full go test adds -c -o=/dev/null (compile only)' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -count=1 -c -o=/dev/null -race ./...' "$@"
+mutate 'fail:GOFLAGS may only set -mod' 'X6 export GOFLAGS ::= -mod=readonly -short' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'export GOFLAGS ::= -mod=readonly -short
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:GOFLAGS may only set -mod' 'X6b validate-full: export GOFLAGS:=-mod=readonly -run=^$ (target-specific)' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+
+validate-full: export GOFLAGS := -mod=readonly -run=^$$
+' "$@"
+mutate 'repin-fail:CI must propagate validation failures.' 'X9 CI gate step gains continue-on-error, then re-pinned' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        continue-on-error: true
+        run: flox activate -- make validate-full' "$@"
+mutate 'repin-fail:CI must run make validate-full' 'X9 CI gate step runs make help instead, then re-pinned' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'X14 release needs validate-full only in dry runs (MFLAGS)' Makefile \
+  'release: validate-full ##' \
+  'release: $(if $(findstring n,$(MFLAGS)),validate-full) ##' "$@"
+mutate 'fail:error-ignoring or forced recipe prefix' 'S5 plain error-ignoring prefix on full validation' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	-GOFLAGS=-mod=readonly go test -count=1 -race ./...' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:recursive Make must be a standalone gate command' 'S5 chained recursive Make in a release prerequisite' Makefile \
+  '
+release:' \
+  '
+prepub:
+	$(MAKE) validate-full && scripts/release.sh
+release: prepub' "$@"
+mutate 'fail:Validation must propagate failures.' 'S5 masking on full validation' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./... || true' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:release prerequisites must be literal' 'S2 release prerequisites cannot use a Make expansion' Makefile \
+  'release: validate-full' \
+  'LITERAL_PREREQ := validate-full
+release: $(LITERAL_PREREQ)' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MFLAGS references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MFLAGS)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKELEVEL references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKELEVEL)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKECMDGOALS references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKECMDGOALS)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKE_RESTARTS references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKE_RESTARTS)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKE_TERMOUT references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKE_TERMOUT)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKE_TERMERR references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKE_TERMERR)
+.DEFAULT_GOAL := help' "$@"
+mutate 'fail:unexpected Make shell override' 'S3 refuses immediate SHELL assignment' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+SHELL ::= bash' "$@"
+mutate 'fail:unsafe Make assignment' 'S3 refuses immediate MAKE assignment' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+MAKE ::= make' "$@"
+mutate 'fail:Release must complete full validation before its one publisher.' 'R4-B2 publisher alias ./scripts/release.sh' Makefile \
+  '
+release:' \
+  '
+prepub:
+	./scripts/release.sh
+release: prepub' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:Release must complete full validation before its one publisher.' 'R4-B2 publisher alias bash "$(CURDIR)/scripts/release.sh"' Makefile \
+  '
+release:' \
+  '
+prepub:
+	bash "$(CURDIR)/scripts/release.sh"
+release: prepub' "$@"
+mutate 'fail:Makefile (release) changed.' 'S1 release-only plan changes require a re-pin' Makefile \
+  '
+release:' \
+  '
+prepub:
+	: release precondition
+release: prepub' "$@"
+mutate 'fail:scripts/coverage_go.sh changed.' 'S1 coverage helper contents are pinned' scripts/coverage_go.sh \
+  '#!/usr/bin/env bash' \
+  '#!/usr/bin/env bash
+# Review coverage helper changes.' "$@"
 
 ((failures == 0))
