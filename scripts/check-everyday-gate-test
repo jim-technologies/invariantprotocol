@@ -4,7 +4,7 @@ set -euo pipefail
 # Exercise the actual guard and dry-run Makefile in an isolated fixture.
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/check-everyday-gate.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
-for path in Makefile package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock; do
+for path in GNUmakefile Makefile .flox/env.json package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock; do
   mkdir -p "$fixture/$(dirname "$path")"
   cp -R "$path" "$fixture/$path"
 done
@@ -609,17 +609,36 @@ mutate 'fail:Makefile (bytes) changed.' 'R8 P5 pins a phony target shadowed by a
   ' test-go test-python ' "$@"
 rm race-go
 
-printf '%s\n' 'include Makefile' 'validate-full: SHELL := true' >GNUmakefile
-check 'fail:Only Makefile may define validation' 'R8 P7 refuses GNUmakefile' "$@"
+cp GNUmakefile saved-gnu-makefile
 rm GNUmakefile
+check 'fail:GNUmakefile must contain exactly' 'R10 requires GNUmakefile' "$@"
+cp saved-gnu-makefile GNUmakefile
 
-printf '%s\n' 'include Makefile' 'validate-full: SHELL := true' >makefile
-check 'fail:Only Makefile may define validation' 'R8 P7 refuses makefile' "$@"
-rm makefile
+"$1" --no-print-directory -n validate-full >baseline-plan
+printf '%s\n' 'validate-full: ; @echo EMPTY-FULL' >makefile
+if "$1" --no-print-directory -n validate-full >hostile-plan 2>&1 &&
+  cmp -s baseline-plan hostile-plan &&
+  grep -Fq 'scripts/check-everyday-gate ' hostile-plan; then
+  printf '%s\n' 'PASS R10 GNU Make ignores hostile lowercase makefile'
+else
+  printf '%s\n' 'FAIL R10 GNU Make selected the hostile lowercase makefile' >&2
+  failures=$((failures + 1))
+fi
+check 'fail:Remove lowercase makefile' 'R10 refuses lowercase makefile' "$@"
+rm makefile baseline-plan hostile-plan
+
+printf '%s\n' 'include Makefile' 'check-everyday-gate: SHELL := true' >GNUmakefile
+check 'fail:GNUmakefile must contain exactly' 'R10 refuses GNUmakefile shell override' "$@"
+rm GNUmakefile
 
 ln -s missing-makefile GNUmakefile
-check 'fail:Only Makefile may define validation' 'R8 refuses dangling GNUmakefile' "$@"
-rm GNUmakefile
+check 'fail:GNUmakefile must contain exactly' 'R10 refuses dangling GNUmakefile' "$@"
+mv saved-gnu-makefile GNUmakefile
+
+cp .flox/env.json saved-env-json
+printf '\n' >>.flox/env.json
+check 'fail:.flox/env.json (bytes) changed.' 'R10 pins Flox environment metadata' "$@"
+mv saved-env-json .flox/env.json
 
 mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses Flox MAKEFLAGS' .flox/env/manifest.toml \
   '[vars]' \
@@ -718,10 +737,12 @@ check 'fail:does not match the complete pin list' 'R9 rejects an extra pin recor
 mv saved-pins scripts/everyday-gate.sha256
 
 cp .flox/env/manifest.lock saved-lock
-for key in MAKEFLAGS MAKEFILES; do
+for key in MAKEFLAGS MAKEFILES GNUMAKEFLAGS; do
   printf '{"manifest":{"vars":{"%s":""}},"packages":[]}\n' "$key" >.flox/env/manifest.lock
   check 'fail:.flox/env/manifest.lock: Flox must not set MAKEFLAGS or MAKEFILES' "R9 rejects lock manifest $key" "$@"
 done
+printf '%s\n' '{"manifest":{"hook":{"on-activate":"echo fixture\n  export MAKEFLAGS=-i"}},"packages":[]}' >.flox/env/manifest.lock
+check 'fail:or introduce hook exports' 'R10 refuses lock hook export' "$@"
 printf '%s\n' '{"manifest":{"vars":{}},"packages":[]}' >.flox/env/manifest.lock
 check pass 'R9 accepts changed lock bytes with safe vars' "$@"
 mv saved-lock .flox/env/manifest.lock
@@ -754,5 +775,17 @@ else
 fi
 git update-ref -d refs/remotes/origin/main
 check 'pass:Re-pinned Makefile' 'R9 uses local main when origin/main is unavailable' "$@"
+
+printf '\n' >>.flox/env.json
+printf '\n# reviewed Flox manifest comment\n' >>.flox/env/manifest.toml
+"$1" --no-print-directory pin-everyday-gate
+repin_output=$(scripts/check-everyday-gate "$@" 2>&1) || repin_output=''
+if grep -Fxq 'Re-pinned .flox/env.json' <<<"$repin_output" &&
+  grep -Fxq 'Re-pinned .flox/env/manifest.toml' <<<"$repin_output"; then
+  printf '%s\n' 'PASS R10 announces both re-pinned Flox files'
+else
+  printf 'FAIL R10 expected both Flox re-pin notices\n%s\n' "$repin_output" >&2
+  failures=$((failures + 1))
+fi
 
 ((failures == 0))

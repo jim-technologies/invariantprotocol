@@ -2,5 +2,7 @@
 56cbeeeb834a2eccbedcd9e3e49c4e127a2a2a99eee89728d7aa7959c6a9c279  Makefile (release)
 99492e0c9633f8e0cec17fe519eb7045b1a9266c9e6e28dff3f1c423a07bf5b3  .github/workflows/ci.yml
 7fb63067de9a441575baed36616b9fbce88765742e047ead3be18c8376403217  scripts/coverage_go.sh
+6e6404765b8db580419247dbb65c97a95460ff3a21e7f24c7ad75ce6de83a39b  GNUmakefile (bytes)
+36a36ed4cb7651f9d751b16320aae6236e135754565c170efc3893dd2a149393  .flox/env.json (bytes)
 ef0b5393c5b8cca02bf5402e3c601ea774b15b0cb94a67bc6e3892d08a48127b  .flox/env/manifest.toml (bytes)
 b612e20a25a0568bc9124671eedfe2e5c2238c8df3c6de097f1bf6ebcf1aa789  Makefile (bytes)

@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -e GNUmakefile || -L GNUmakefile || -e makefile || -L makefile ]]; then
-  echo "Only Makefile may define validation: remove GNUmakefile or makefile." >&2
+if ! cmp -s GNUmakefile <(printf '%s\n' 'include Makefile' 'GNUmakefile: ;'); then
+  echo "GNUmakefile must contain exactly the reviewed include and empty remake rule." >&2
+  exit 1
+fi
+
+if [[ -e makefile || -L makefile ]]; then
+  echo "Remove lowercase makefile beside GNUmakefile." >&2
   exit 1
 fi
 
@@ -32,7 +37,9 @@ awk '
 
 # Flox activation also reads the manifest embedded in its JSON lock.
 if ! python3 - .flox/env/manifest.lock <<'PYTHON'
+import hashlib
 import json
+import re
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as lock_file:
@@ -42,11 +49,25 @@ manifest = lock.get("manifest") if isinstance(lock, dict) else None
 if not isinstance(manifest, dict):
     sys.exit(1)
 variables = manifest.get("vars", {})
-if not isinstance(variables, dict) or {"MAKEFLAGS", "MAKEFILES"}.intersection(variables):
+if not isinstance(variables, dict) or {"MAKEFLAGS", "MAKEFILES", "GNUMAKEFLAGS"}.intersection(variables):
+    sys.exit(1)
+hooks = manifest.get("hook", {})
+if not isinstance(hooks, dict):
+    sys.exit(1)
+for name, script in hooks.items():
+    if not isinstance(script, str):
+        sys.exit(1)
+    if not re.search(r"^[ \t]*export\b", script, re.MULTILINE):
+        continue
+    # Preserve the existing reviewed activation hook byte for byte.
+    if name == "on-activate" and hashlib.sha256(script.encode()).hexdigest() == (
+        "2bbefe510a79df0bf313c0c67961348a5d489c7dc5679add8e6e49c82d2d9bb7"
+    ):
+        continue
     sys.exit(1)
 PYTHON
 then
-  echo ".flox/env/manifest.lock: Flox must not set MAKEFLAGS or MAKEFILES, and the lock must contain a valid manifest." >&2
+  echo ".flox/env/manifest.lock: Flox must not set MAKEFLAGS or MAKEFILES or GNUMAKEFLAGS, or introduce hook exports. The lock must contain a valid manifest." >&2
   exit 1
 fi
 
@@ -361,6 +382,8 @@ pins+=$'\n'"$(pin_record "Makefile (release)" <<<"$release_plan")"
 pins+=$'\n'"$(pin_record "$workflow" "$workflow")"
 pins+=$'\n'"$(pin_record scripts/coverage_go.sh scripts/coverage_go.sh)"
 
+pins+=$'\n'"$(byte_pin_record "GNUmakefile (bytes)" GNUmakefile)"
+pins+=$'\n'"$(byte_pin_record ".flox/env.json (bytes)" .flox/env.json)"
 pins+=$'\n'"$(byte_pin_record ".flox/env/manifest.toml (bytes)" .flox/env/manifest.toml)"
 pins+=$'\n'"$(byte_pin_record "Makefile (bytes)" Makefile)"
 
