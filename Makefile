@@ -1,5 +1,9 @@
 .DEFAULT_GOAL := help
 
+# Prevent implicit remakes before validation can run.
+.SUFFIXES:
+Makefile: ;
+
 .PHONY: help help-all build validate validate-static audit release release-test version-check parity parity-release git-install-check connect-interop postgres-integration clickhouse-integration lance-integration sqlite-integration data-integration integration lint fmt fmt-check go-mod-check test test-go race-go test-python test-rust test-typescript coverage coverage-go coverage-python coverage-rust coverage-typescript typecheck proto-comments public-surface security bench generate openapi-codegen-check deps verify-generate breaking
 
 help: ## One-screen help (make help-all for every target)

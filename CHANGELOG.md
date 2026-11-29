@@ -17,6 +17,7 @@ but never silent wire-behavior regressions.
   Pin the full validation and release plans and reject unsafe dry-run recipes and early publisher calls.
   Reject Make syntax that lets full validation depend on how Make was invoked.
   Require a visible re-pin for Makefile and Flox manifest edits, and reject unsafe Make startup settings.
+  Prevent implicit Makefile remakes, verify the complete pin list, announce changed pins, and check the Flox lock.
   Keep plans stable, validate explicitly before publishing, and reject hidden Make prefixes and CI failure masking.
 
 ## v0.17.1 — 2026-11-24

@@ -6,6 +6,18 @@ if [[ -e GNUmakefile || -L GNUmakefile || -e makefile || -L makefile ]]; then
   exit 1
 fi
 
+if [[ -e Makefile.sh || -L Makefile.sh ]]; then
+  echo "Remove Makefile.sh beside Makefile." >&2
+  exit 1
+fi
+
+for rule in '.SUFFIXES:' 'Makefile: ;'; do
+  if ! grep -Fxq -- "$rule" Makefile; then
+    printf 'Makefile must declare %s to prevent implicit remakes.\n' "$rule" >&2
+    exit 1
+  fi
+done
+
 # Reject Make startup settings in bare, quoted, dotted, or inline TOML keys.
 # Flox can decode escaped quoted keys, so reject those before re-pinning too.
 awk '
@@ -17,6 +29,26 @@ awk '
   }
   END { exit bad }
 ' .flox/env/manifest.toml
+
+# Flox activation also reads the manifest embedded in its JSON lock.
+if ! python3 - .flox/env/manifest.lock <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as lock_file:
+    lock = json.load(lock_file)
+
+manifest = lock.get("manifest") if isinstance(lock, dict) else None
+if not isinstance(manifest, dict):
+    sys.exit(1)
+variables = manifest.get("vars", {})
+if not isinstance(variables, dict) or {"MAKEFLAGS", "MAKEFILES"}.intersection(variables):
+    sys.exit(1)
+PYTHON
+then
+  echo ".flox/env/manifest.lock: Flox must not set MAKEFLAGS or MAKEFILES, and the lock must contain a valid manifest." >&2
+  exit 1
+fi
 
 # Check Make syntax that a dry run would hide or execute.
 preflight() {
@@ -151,12 +183,36 @@ byte_pin_record() {
   printf '%s  %s\n' "${hash%% *}" "$label"
 }
 
-check_pin() {
-  local record=$1
-  if ! grep -Fxq -- "$record" scripts/everyday-gate.sha256; then
-    printf '%s changed. Review the change and run make pin-everyday-gate.\n' "${record#*  }" >&2
-    return 1
+check_pins() {
+  local record
+  if cmp -s scripts/everyday-gate.sha256 <(printf '%s\n' "$pins"); then
+    return
   fi
+  # Keep the specific mismatch diagnostics for changed inputs.
+  while IFS= read -r record; do
+    if ! grep -Fxq -- "$record" scripts/everyday-gate.sha256; then
+      printf '%s changed. Review the change and run make pin-everyday-gate.\n' "${record#*  }" >&2
+      return 1
+    fi
+  done <<<"$pins"
+  echo "scripts/everyday-gate.sha256 does not match the complete pin list. Run make pin-everyday-gate." >&2
+  return 1
+}
+
+announce_repins() {
+  local base record previous label
+  # Standalone fixtures and source archives may have no Git history.
+  [[ $(git rev-parse --show-prefix 2>/dev/null) == "" ]] || return 0
+  base=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null ||
+    git merge-base HEAD refs/heads/main 2>/dev/null) || return 0
+  previous=$(git show "$base:scripts/everyday-gate.sha256" 2>/dev/null) || previous=''
+  while IFS= read -r record; do
+    if grep -Fxq -- "$record" <<<"$previous"; then
+      continue
+    fi
+    label=${record#*  }
+    printf '%s\n' "${label%% *}"
+  done <<<"$pins" | awk '!seen[$0]++ { print "Re-pinned " $0 }'
 }
 
 pin_mode=check
@@ -311,7 +367,6 @@ pins+=$'\n'"$(byte_pin_record "Makefile (bytes)" Makefile)"
 if [[ "$pin_mode" == write ]]; then
   printf '%s\n' "$pins" >scripts/everyday-gate.sha256
 else
-  while IFS= read -r record; do
-    check_pin "$record"
-  done <<<"$pins"
+  check_pins
+  announce_repins
 fi
