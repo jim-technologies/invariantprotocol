@@ -4,7 +4,7 @@ set -euo pipefail
 # Exercise the actual guard and dry-run Makefile in an isolated fixture.
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/check-everyday-gate.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
-for path in GNUmakefile Makefile .flox/env.json package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock; do
+for path in GNUmakefile Makefile .flox/env.json package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock go.mod; do
   mkdir -p "$fixture/$(dirname "$path")"
   cp -R "$path" "$fixture/$path"
 done
@@ -82,6 +82,36 @@ mutate() {
 }
 
 check pass 'baseline' "$@"
+
+cp package.json saved-gate-config
+sed -i 's/"lint": "biome lint typescript"/"lint": "true"/' package.json
+check 'fail:package.json (bytes) changed.' 'R11 pins package.json byte for byte' "$@"
+mv saved-gate-config package.json
+
+for config in {.npmrc,.yarnrc,.yarnrc.yml,.pnpmfile.cjs,.pnpmfile.mjs} \
+  pnpm-workspace.yaml \
+  go.work \
+  {.,python}/uv.toml \
+  {.,rust}/.cargo/{config,config.toml} \
+  nested/.npmrc; do
+  mkdir -p "$(dirname "$config")"
+  if [[ "$config" == *.npmrc ]]; then
+    printf '%s\n' 'script-shell=/bin/true' >"$config"
+  else
+    ln -s missing-config "$config"
+  fi
+  check "fail:Remove unsupported gate configuration ${config#./}." "R11 refuses $config" "$@"
+  rm "$config"
+done
+
+mkdir -p go/cmd/invariant-schema
+printf '%s\n' 'module canary' >go/cmd/invariant-schema/go.mod
+check 'fail:go.mod (paths) changed.' 'R11 refuses a new nested Go module' "$@"
+rm go/cmd/invariant-schema/go.mod
+mv ./go.mod saved-go-mod
+check 'fail:go.mod (paths) changed.' 'R11 requires the existing Go module path' "$@"
+mv saved-go-mod ./go.mod
+
 mutate fail 'everyday race uses -count=1' Makefile \
   '	GOFLAGS=-mod=readonly go test -race ./...' \
   '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' "$@"

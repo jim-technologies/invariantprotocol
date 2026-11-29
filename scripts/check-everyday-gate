@@ -1,6 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Reject package-manager overrides in the project, including untracked files
+# and dangling symlinks. Dependency trees and VCS internals are tool-owned.
+config=$(find . \
+  \( -name .git -o -name node_modules \) -prune -o \
+  \( -name .npmrc -o -name .yarnrc -o -name .yarnrc.yml -o \
+  -name .pnpmfile.cjs -o -name .pnpmfile.mjs \) -print -quit)
+if [[ -n "$config" ]]; then
+  printf 'Remove unsupported gate configuration %s.\n' "${config#./}" >&2
+  exit 1
+fi
+
+# Refuse alternate configuration at the remaining tool lookup paths.
+for config in pnpm-workspace.yaml \
+  go.work \
+  {.,python}/uv.toml \
+  {.,rust}/.cargo/{config,config.toml}; do
+  if [[ -e "$config" || -L "$config" ]]; then
+    printf 'Remove unsupported gate configuration %s.\n' "${config#./}" >&2
+    exit 1
+  fi
+done
+
 if ! cmp -s GNUmakefile <(printf '%s\n' 'include Makefile' 'GNUmakefile: ;'); then
   echo "GNUmakefile must contain exactly the reviewed include and empty remake rule." >&2
   exit 1
@@ -386,6 +408,12 @@ pins+=$'\n'"$(byte_pin_record "GNUmakefile (bytes)" GNUmakefile)"
 pins+=$'\n'"$(byte_pin_record ".flox/env.json (bytes)" .flox/env.json)"
 pins+=$'\n'"$(byte_pin_record ".flox/env/manifest.toml (bytes)" .flox/env/manifest.toml)"
 pins+=$'\n'"$(byte_pin_record "Makefile (bytes)" Makefile)"
+
+pins+=$'\n'"$(byte_pin_record "package.json (bytes)" package.json)"
+# Hash the sorted, NUL-delimited entry names, including untracked modules.
+module_paths_hash=$(find . -name .git -prune -o -name go.mod -printf '%P\0' |
+  LC_ALL=C sort -z | sha256sum)
+pins+=$'\n'"${module_paths_hash%% *}  go.mod (paths)"
 
 if [[ "$pin_mode" == write ]]; then
   printf '%s\n' "$pins" >scripts/everyday-gate.sha256
