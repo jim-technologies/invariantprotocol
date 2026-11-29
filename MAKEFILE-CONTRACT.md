@@ -23,29 +23,26 @@ at all.
 
 ## The gate
 
-`make validate` is the gate: one verb, runnable by anyone with a clone and the
-repository's toolchain, that decides whether the tree is fit to push. It is
-also the ceiling. Where a repository has CI, CI runs the gate and nothing the
-gate does not run; CI that fans the work out — per package, per language, per
-platform — is scheduling the same checks, not adding to them. A green
-`make validate` is the whole answer.
+`make validate` is the everyday gate, runnable by anyone with a clone and the
+repository's toolchain. It runs the shared checks with fast test settings,
+such as cached Go tests or Chromium coverage.
 
-Some repositories reached the gate under an earlier name and keep that name
-working: `make ci`, or `make lint` and `make test` as its two halves. Those
-still run, and `make validate` runs exactly what they run. `validate` is the
-name this contract uses, and the name every one of these repositories answers
-to.
+`make validate-full` is the release and CI gate. It runs the same checks with
+full test settings, such as uncached Go tests or the full browser matrix.
+Run it before tagging. CI runs only checks from this gate and may schedule
+them across jobs and platforms.
 
 ## The verbs
 
 | Verb | Where | Meaning |
 |---|---|---|
-| `make validate` | always | The gate, above. At minimum it runs the public-surface guard, the guard's self-test, and `test`. Everything else a repository can check offline — formatting, lint, types, generated-output staleness, its own policy checks — belongs in the gate and nowhere else: a repository adds checks to it, and never keeps one out of it. |
+| `make validate` | always | The everyday gate, above. At minimum it runs the public-surface guard, the guard's self-test, and the everyday test suite. Everything else a repository can check offline — formatting, lint, types, generated-output staleness, its own policy checks — belongs in the gate and nowhere else: a repository adds checks to it, and never keeps one out of it. |
+| `make validate-full` | always | The release and CI gate, above. Runs the full test suite and the shared gate checks. |
 | `make test` | always | The full suite for everything the repository ships. What the gate runs is offline and hermetic — no network, no credential, no service started by hand; anything needing those is a separate opt-in tier the gate never runs. Polyglot repositories may add `test-<lang>` sub-verbs, and `test` runs them all. |
 | `make fmt` | where the repository formats code | Rewrite formatting in place, every language in the repository. `validate` checks formatting and never rewrites it. |
 | `make build` | where the repository produces artifacts | Produce them locally, from the tree as committed. |
 | `make generate` | where code is generated from a schema | Regenerate the committed output. `validate` fails when what is committed differs from what `generate` produces. |
-| `make release` | where the repository is distributed | From a maintainer's machine, after the same guards everywhere — clean tree, `HEAD` pushed to `origin/main`, `VERSION` equal to the first changelog heading, tag `v<VERSION>` absent — create the annotated tag `v<VERSION>`, push it, and exit 0. The tag is the distribution (Git-tag installs); no package ecosystem is published to unless the repository documents one. CI never publishes; the one workflow allowed to write anywhere is a docs-publishing job authenticated only by its own OIDC token. |
+| `make release` | where the repository is distributed | From a maintainer's machine, after `validate-full` and the same guards everywhere — clean tree, `HEAD` pushed to `origin/main`, `VERSION` equal to the first changelog heading, tag `v<VERSION>` absent — create the annotated tag `v<VERSION>`, push it, and exit 0. The tag is the distribution (Git-tag installs); no package ecosystem is published to unless the repository documents one. CI never publishes; the one workflow allowed to write anywhere is a docs-publishing job authenticated only by its own OIDC token. |
 | `make help` | recommended | List the verbs, from the `## ` comments on the targets. |
 
 A repository may add verbs. It may not give these words a second meaning, and

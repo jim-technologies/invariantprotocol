@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Exercise the actual guard and dry-run Makefile in an isolated fixture.
+fixture=$(mktemp -d "${TMPDIR:-/tmp}/check-everyday-gate.XXXXXX")
+trap 'rm -rf "$fixture"' EXIT
+for path in Makefile package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh .github/workflows/ci.yml; do
+  mkdir -p "$fixture/$(dirname "$path")"
+  cp -R "$path" "$fixture/$path"
+done
+cd "$fixture"
+
+failures=0
+check() {
+  local expected=$1 label=$2 output status=0 actual=pass
+  shift 2
+  output=$(scripts/check-everyday-gate "$@" 2>&1) || status=$?
+  case $status in
+    0) actual=pass ;;
+    1) actual=fail ;;
+    *) actual="error $status" ;;
+  esac
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'FAIL %s: expected %s, got %s\n%s\n' "$label" "$expected" "$actual" "$output" >&2
+    failures=$((failures + 1))
+  else
+    printf 'PASS %s (%s)\n' "$label" "$actual"
+  fi
+}
+
+mutate() {
+  local expected=$1 label=$2 file=$3 before=$4 after=$5 original changed
+  shift 5
+  # Preserve the trailing newline while substituting the first literal match.
+  original=$(
+    cat "$file"
+    printf '.'
+  )
+  if [[ "$original" != *"$before"* || "$before" == "$after" ]]; then
+    printf 'Fixture did not change %s: %s\n' "$file" "$label" >&2
+    exit 1
+  fi
+  changed=${original/"$before"/"$after"}
+  printf '%s' "${changed%.}" >"$file"
+  check "$expected" "$label" "$@"
+  printf '%s' "${original%.}" >"$file"
+}
+
+check pass 'baseline' "$@"
+mutate fail 'everyday race uses -count=1' Makefile \
+  '	GOFLAGS=-mod=readonly go test -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' "$@"
+mutate fail 'everyday coverage hardcodes -count=1' scripts/coverage_go.sh \
+  'go test "$@"' \
+  'go test -count=1 "$@"' "$@"
+mutate fail 'everyday uses the space form' Makefile \
+  '	GOFLAGS=-mod=readonly go test -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -count 1 -race ./...' "$@"
+mutate fail 'everyday sets GOFLAGS=-count=1' Makefile \
+  '	GOFLAGS=-mod=readonly go test -race ./...' \
+  '	GOFLAGS=-count=1 go test -race ./...' "$@"
+mutate fail 'validate prerequisite runs uncached' Makefile \
+  'validate: ## Run the everyday gate.' \
+  'validate: race-go ## Run the everyday gate.' "$@"
+mutate fail 'everyday installs WebKit' Makefile \
+  $'race-go-cached\n' \
+  $'race-go-cached\n\tpnpm exec playwright install chromium webkit\n' "$@"
+mutate fail 'full race loses -count=1' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -race ./...' "$@"
+mutate fail 'full coverage loses -count=1' Makefile \
+  'scripts/coverage_go.sh -count=1' \
+  scripts/coverage_go.sh "$@"
+mutate fail 'coverage helper drops forwarded flags' scripts/coverage_go.sh \
+  'go test "$@"' \
+  'go test' "$@"
+mutate pass 'full-only adds verbosity' Makefile \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly go test -count=1 -race -v ./...' "$@"
+mutate fail 'release drops full validation' Makefile \
+  'release: validate-full ##' \
+  'release: ##' "$@"
+mutate fail 'release uses everyday validation' Makefile \
+  'release: validate-full ##' \
+  'release: validate ##' "$@"
+mutate fail 'CI uses everyday validation' .github/workflows/ci.yml \
+  'run: flox activate -- make validate-full' \
+  'run: flox activate -- make validate' "$@"
+
+((failures == 0))

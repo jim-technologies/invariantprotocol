@@ -11,6 +11,7 @@ but never silent wire-behavior regressions.
 ## Unreleased
 
 - Use cached Go race tests in the everyday gate and uncached race tests in the release and CI gate.
+  Check both gate modes with mutation-tested release and CI plan guards.
 
 ## v0.17.1 — 2026-11-24
 
