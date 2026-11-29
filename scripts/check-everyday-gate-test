@@ -864,6 +864,7 @@ mutate 'fail:scripts/check-everyday-gate-report (bytes) changed.' 'R13 pins the 
 python3 - <<'R13_REPORT_TEST' || failures=$((failures + 1))
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -880,6 +881,7 @@ if (root / script).exists():
     script.chmod(0o755)
 report = Path("report")
 minimum = json.loads((root / floor).read_text())
+approval_key = "everydayGate.rootFloor"
 units = {
     "go-wait": "go",
     "go-race": "go",
@@ -928,7 +930,7 @@ def report_text(runner, *, packages=3, files=3, binaries=3, tests=3):
     match units[runner]:
         case "go":
             passed = [
-                json.dumps({"Action": "pass", "Package": f"example/p{i}"})
+                json.dumps({"Action": "pass", "Package": f"example/p{i}", "Test": "TestPass"})
                 for i in range(packages)
             ]
             return "\n".join(
@@ -959,6 +961,7 @@ def report_text(runner, *, packages=3, files=3, binaries=3, tests=3):
                 summaries.extend(
                     (
                         f"     Running unittests src/lib.rs (target/debug/deps/unit-{i})",
+                        *(f"test sample_{j} ... ok" for j in range(passed)),
                         (
                             f"test result: ok. {passed} passed; 0 failed; 1 ignored; "
                             "0 measured; 0 filtered out; finished in 0.00s"
@@ -1031,12 +1034,41 @@ for runner, kind in units.items():
     if kind == "go":
         probe(
             runner,
+            "Go package pass earns no credit without test pass",
+            report_text(runner).replace(', "Test": "TestPass"', ""),
+            1,
+            "ran 0",
+        )
+        probe(
+            runner,
+            "Go attr event earns no credit and parses",
+            '{"Action":"attr","Package":"example/p0","Test":"TestPass","Key":"a","Value":"b"}\n'
+            + report_text(runner),
+            0,
+            "ran 3",
+        )
+        probe(
+            runner,
+            "Go unknown event refused",
+            '{"Action":"unknown","Package":"example/p0"}\n' + report_text(runner),
+            1,
+            "unexpected Go action",
+        )
+        probe(
+            runner,
             "B1 ignored package",
             report_text(runner, packages=2),
             1,
             "packages below floor",
         )
     elif kind == "vitest":
+        probe(
+            runner,
+            "unsuccessful Vitest report refused",
+            report_text(runner).replace('"success": true', '"success": false'),
+            1,
+            "did not report success",
+        )
         probe(
             runner,
             "B2 include nothing",
@@ -1049,6 +1081,13 @@ for runner, kind in units.items():
     elif kind == "pytest":
         probe(
             runner,
+            "skipped pytest files earn no credit",
+            report_text(runner).replace(" />", "><skipped /></testcase>"),
+            1,
+            "ran 0",
+        )
+        probe(
+            runner,
             "B3 pytest config narrows discovery",
             report_text(runner, files=1).replace(
                 '<testcase file="tests/test_0.py" />',
@@ -1058,6 +1097,13 @@ for runner, kind in units.items():
             "files below floor",
         )
     elif kind == "cargo":
+        valid = report_text(runner)
+        forged = valid.replace("3 passed", "1001 passed", 1)
+        probe(runner, "Cargo forged summary refused", forged, 1, "unexpected Cargo summary")
+        duplicate = valid.replace("unit-1)", "unit-0)")
+        probe(runner, "Cargo duplicate binary refused", duplicate, 1, "Cargo summary")
+        malformed = valid.replace("test result: ok.", "test result: malformed.", 1)
+        probe(runner, "Cargo malformed summary refused", malformed, 1, "Cargo summary")
         probe(
             runner,
             "B3 disabled test target",
@@ -1075,6 +1121,12 @@ for runner, kind in units.items():
 
     # Drive the normal runner entry point with synthetic data, preserving the
     # command's failure status and checking the completed report on success.
+    check(
+        f"{runner}: SIGKILL preserved",
+        [runner, "--", sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"],
+        137,
+        "",
+    )
     if kind in {"go", "cargo"}:
         command = [
             sys.executable,
@@ -1112,6 +1164,41 @@ for runner in minimum:
         1,
         "floor lowered",
     )
+for runner in minimum:
+    reduced = report_text(runner, packages=2, files=2, binaries=2, tests=2)
+    probe(runner, "deleted test refused without approval", reduced, 1, approval_key)
+    # A branch recipe cannot authorize itself with Git's environment settings.
+    os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=approval_key, GIT_CONFIG_VALUE_0=json.dumps(counts(-1)))
+    probe(runner, "injected Git config cannot approve deletion", reduced, 1, "floor lowered")
+    for key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+        del os.environ[key]
+    git("config", "--local", approval_key, json.dumps(counts(-1)))
+    probe(runner, "deleted test approved by root", reduced, 0, "minimum 2")
+    probe(
+        runner,
+        "approved floor still enforced",
+        report_text(runner, packages=1, files=1, binaries=1, tests=1),
+        1,
+        "below floor",
+    )
+    git("config", "--local", approval_key, json.dumps(counts()))
+    probe(runner, "approval for different floor refused", reduced, 1, "must match")
+    git("config", "--local", "--unset-all", approval_key)
+
+# A historical floor can describe a different set of report runners.
+runner = next(iter(minimum))
+git("switch", "-q", "main")
+commit({**counts(), "retired-runner": {"files": 3}})
+git("update-ref", "refs/remotes/origin/main", "HEAD")
+git("switch", "-qc", "updated-runners")
+commit(counts())
+probe(runner, "changed runner list refused without approval", report_text(runner), 1, approval_key)
+git("config", "--local", approval_key, json.dumps(counts()))
+probe(runner, "changed runner list approved by root", report_text(runner), 0, "minimum 3")
+git("config", "--local", "--unset-all", approval_key)
+git("switch", "-q", "proposed")
+git("update-ref", "refs/remotes/origin/main", "proposed^")
+
 commit(counts(1))
 for runner in minimum:
     probe(runner, "raised floor applies", report_text(runner), 1, "below floor")
@@ -1122,6 +1209,47 @@ for runner in minimum:
         0,
         "minimum 4",
     )
+
+# A same-named tag must never determine which floor was committed on main.
+commit(counts(-1))
+tag = Path(".git/refs/tags/origin/main")
+tag.parent.mkdir(parents=True)
+tag.write_text(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
+probe(runner, "ambiguous origin/main cannot lower floor", report_text(runner), 1, "floor lowered")
+tag.unlink()
+
+# A shallow boundary after the trusted floor hides the real merge-base.
+shallow = Path(".git/shallow")
+shallow.write_text(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
+probe(runner, "shallow clone refused", report_text(runner), 1, "cannot resolve merge-base")
+shallow.unlink()
+
+# Simulate an unreadable blob while ls-tree still sees the trusted floor.
+real_git = shutil.which("git")
+shim = Path("git-shim/git")
+shim.parent.mkdir()
+shim.write_text(f"""#!{sys.executable}
+import os
+import sys
+args = sys.argv[1:]
+if args[2:3] == ["show"] and not args[3].startswith("HEAD:"):
+    raise SystemExit(1)
+os.execv({real_git!r}, [{real_git!r}, *args])
+""")
+shim.chmod(0o755)
+original_path = os.environ["PATH"]
+os.environ["PATH"] = f"{shim.parent.resolve()}:{original_path}"
+try:
+    probe(runner, "unreadable trusted floor refused", report_text(runner), 1, "cannot read merge-base floor")
+finally:
+    os.environ["PATH"] = original_path
+
+git("update-ref", "-d", "refs/remotes/origin/main")
+probe(runner, "missing origin/main refused", report_text(runner), 1, "cannot resolve merge-base")
+tag = Path(".git/refs/tags/refs/remotes/origin/main")
+tag.parent.mkdir(parents=True)
+tag.write_text(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
+probe(runner, "fully spelled tag cannot substitute for a missing remote ref", report_text(runner), 1, "cannot resolve merge-base")
 
 sys.exit(bool(failures))
 R13_REPORT_TEST

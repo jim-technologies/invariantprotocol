@@ -2,6 +2,7 @@
 """Check the test counts from a gate runner's completed report."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FLOOR = "everyday-gate-floor.json"
+ROOT_FLOOR = "everydayGate.rootFloor"
 
 
 def name(value):
@@ -23,23 +25,45 @@ def count_cargo(report):
     binaries = set()
     tests = 0
     binary = None
+    doctests = False
+    passed = 0
+    summary_seen = False
     for line in report.read_text(errors="replace").splitlines():
         if heading := re.fullmatch(r"\s+Running .+ \((.+)\)", line):
-            if binary is not None:
+            if binary is not None and not summary_seen:
                 raise ValueError(f"missing Cargo summary for {binary}")
             binary = heading[1]
-        elif binary is not None and line.startswith("test result: "):
+            doctests = False
+            passed = 0
+            summary_seen = False
+        elif re.fullmatch(r"\s+Doc-tests .+", line):
+            if binary is not None and not summary_seen:
+                raise ValueError(f"missing Cargo summary for {binary}")
+            binary = None
+            doctests = True
+        elif binary is not None and re.fullmatch(r"test .+ \.\.\. ok", line):
+            if summary_seen:
+                raise ValueError(
+                    f"unexpected Cargo test result after summary for {binary}"
+                )
+            passed += 1
+        elif not doctests and line.startswith("test result: "):
             summary = re.fullmatch(
-                r"test result: ok\. (\d+) passed; (\d+) failed; \d+ ignored; "
+                r"test result: ok\. (\d+) passed; 0 failed; \d+ ignored; "
                 r"\d+ measured; \d+ filtered out; finished in \d+(?:\.\d+)?s",
                 line,
             )
-            if summary is None or binary in binaries:
-                raise ValueError(f"invalid Cargo summary for {binary}")
+            if (
+                summary is None
+                or binary is None
+                or binary in binaries
+                or int(summary[1]) != passed
+            ):
+                raise ValueError(f"unexpected Cargo summary for {binary}")
             binaries.add(binary)
-            tests += int(summary[1]) + int(summary[2])
-            binary = None
-    if binary is not None:
+            tests += passed
+            summary_seen = True
+    if binary is not None and not summary_seen:
         raise ValueError(f"missing Cargo summary for {binary}")
     return {"binaries": len(binaries), "tests": tests}
 
@@ -56,6 +80,7 @@ def count_go(report):
         "fail",
         "skip",
         "bench",
+        "attr",
     }
     for line in report.read_text().splitlines():
         event = json.loads(line)
@@ -66,7 +91,8 @@ def count_go(report):
         if action not in actions:
             raise ValueError(f"unexpected Go action {action}")
         package = name(event["Package"])
-        if action == "pass" and "Test" not in event:
+        if action == "pass" and "Test" in event:
+            name(event["Test"])
             packages.add(package)
     return {"packages": len(packages)}
 
@@ -129,7 +155,10 @@ def git(*args):
 def read_floor(raw):
     data = json.loads(raw)
     if data.keys() != RUNNERS.keys():
-        raise ValueError(f"expected floor entries for {', '.join(RUNNERS)}")
+        raise ValueError(
+            f"expected floor entries for {', '.join(RUNNERS)}. "
+            f"Root can approve runner changes with {ROOT_FLOOR}."
+        )
     for runner, (kind, _) in RUNNERS.items():
         counts = data[runner]
         if counts.keys() != UNITS[kind] or any(
@@ -139,21 +168,14 @@ def read_floor(raw):
     return data
 
 
-def read_committed_floor():
-    base = git("merge-base", "HEAD", "origin/main")
-    if base.returncode == 0:
-        old = git("show", f"{base.stdout.strip()}:{FLOOR}")
-        if old.returncode == 0:
-            return read_floor(old.stdout)
-        # Only fall back when the merge-base tree has no floor file.
-        entry = git("ls-tree", base.stdout.strip(), "--", FLOOR)
-        if entry.returncode or entry.stdout:
-            raise ValueError("cannot read merge-base floor")
-    elif (
-        git("show-ref", "--verify", "--quiet", "refs/remotes/origin/main").returncode
-        != 1
-    ):
-        raise ValueError("cannot resolve merge-base with origin/main")
+def read_committed_floor(revision):
+    old = git("show", f"{revision}:{FLOOR}")
+    if old.returncode == 0:
+        return read_floor(old.stdout)
+    # Bootstrap only when the verified merge-base predates the floor.
+    entry = git("ls-tree", revision, "--", FLOOR)
+    if entry.returncode or entry.stdout:
+        raise ValueError("cannot read merge-base floor")
 
     head = git("show", f"HEAD:{FLOOR}")
     if head.returncode:
@@ -161,9 +183,28 @@ def read_committed_floor():
     return read_floor(head.stdout)
 
 
-def check_report(runner, report):
+def read_floors():
     current = read_floor((ROOT / FLOOR).read_text())
-    baseline = read_committed_floor()
+    remote = git("show-ref", "--verify", "--hash", "refs/remotes/origin/main")
+    if remote.returncode:
+        raise ValueError("cannot resolve merge-base with refs/remotes/origin/main")
+    base = git("merge-base", "HEAD", remote.stdout.strip())
+    if base.returncode:
+        raise ValueError("cannot resolve merge-base with refs/remotes/origin/main")
+    # Read only operator-controlled local Git metadata, never tracked or injected config.
+    approval = git("config", "--local", "--no-includes", "--get-all", ROOT_FLOOR)
+    if approval.returncode == 1:
+        return current, read_committed_floor(base.stdout.strip())
+    if approval.returncode:
+        raise ValueError(f"cannot read root approval {ROOT_FLOOR}")
+    if read_floor(approval.stdout) != current:
+        raise ValueError(f"{ROOT_FLOOR} must match the entire proposed {FLOOR}")
+    print(f"Using root-approved floor from {ROOT_FLOOR}")
+    return current, current
+
+
+def check_report(runner, report, floors):
+    current, baseline = floors
     _, count = RUNNERS[runner]
     actual = count(report)
     errors = []
@@ -179,11 +220,20 @@ def check_report(runner, report):
         if measured < floor:
             errors.append(f"{runner} {unit} below floor")
     if errors:
-        raise ValueError(", ".join(errors))
+        raise ValueError(
+            ", ".join(errors) + f". Root can approve a floor change with {ROOT_FLOOR}."
+        )
 
 
 def run(runner, command):
     kind, _ = RUNNERS[runner]
+    floors = read_floors()
+    environment = os.environ.copy()
+    if kind == "cargo":
+        # Libtest captures test output. Never opt in to replaying it into the report.
+        if {"--nocapture", "--no-capture", "--show-output"}.intersection(command):
+            raise ValueError("Cargo reports require captured test output")
+        environment["RUST_TEST_NOCAPTURE"] = "0"
     with tempfile.TemporaryDirectory(prefix="everyday-gate-report-") as tmp:
         report = Path(tmp, "report")
         if kind in {"go", "cargo"}:
@@ -191,7 +241,7 @@ def run(runner, command):
             with (
                 report.open("wb") as stream,
                 subprocess.Popen(
-                    command, stdout=subprocess.PIPE, stderr=stderr
+                    command, stdout=subprocess.PIPE, stderr=stderr, env=environment
                 ) as child,
             ):
                 for line in child.stdout:
@@ -201,10 +251,10 @@ def run(runner, command):
                 status = child.wait()
         else:
             command = [arg.replace("@REPORT@", str(report)) for arg in command]
-            status = subprocess.run(command, check=False).returncode
+            status = subprocess.run(command, env=environment, check=False).returncode
         if status:
             return status if status > 0 else 128 - status
-        check_report(runner, report)
+        check_report(runner, report, floors)
     return 0
 
 
@@ -213,7 +263,7 @@ def main():
     try:
         if len(args) == 3 and args[0] == "--check":
             _, runner, report = args
-            check_report(runner, Path(report))
+            check_report(runner, Path(report), read_floors())
             return 0
         if len(args) >= 3 and args[1] == "--":
             return run(args[0], args[2:])
