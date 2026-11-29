@@ -41,6 +41,9 @@ preflight() {
     line ~ /(^|[^[:alnum:]_])(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MFLAGS|MAKELEVEL|MAKECMDGOALS|MAKE_RESTARTS|MAKE_TERMOUT|MAKE_TERMERR)([^[:alnum:]_]|$)|^[[:space:]]*[.](IGNORE|ONESHELL|RECIPEPREFIX)([[:space:]:+?=]|$)/ {
       reject("unsafe Make directive or special Make variable")
     }
+    line ~ /[$][({](origin|flavor)[[:space:]]|(^|[^[:alnum:]_])(MAKEOVERRIDES|[.]VARIABLES)([^[:alnum:]_]|$)|command-variables|[$][({][[:alnum:]_.-]*[$]/ {
+      reject("Make must not inspect how it was invoked or compute variable names")
+    }
     line ~ /(^|[^$])[$][({](shell|eval|file)[[:space:]]/ {
       reject("Make must not execute functions with side effects during planning")
     }

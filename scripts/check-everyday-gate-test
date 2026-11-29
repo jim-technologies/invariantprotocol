@@ -496,4 +496,41 @@ release: ## Create and push the annotated v<VERSION> tag after the release guard
 probe-empty:
 endif' "$@"
 
+# Round 7 regressions for invocation-dependent full validation.
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses origin' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: $(if $(filter command line,$(origin MAKE_COMMAND)),check-everyday-gate validate-static verify-generate coverage race-go) ## Run the gate with an uncached Go race suite.' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses MAKEOVERRIDES' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: $(if $(MAKEOVERRIDES),check-everyday-gate validate-static verify-generate coverage race-go) ## Run the gate with an uncached Go race suite.' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses conditional origin' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'ifeq ($(origin MAKE_COMMAND),command line)
+validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
+else
+validate-full:
+endif' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses computed variable name' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: $(if $(findstring n,$(firstword -$(MAKE$(e)FLAGS))),check-everyday-gate validate-static verify-generate coverage race-go) ## Run the gate with an uncached Go race suite.' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses flavor' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+probe-state := $(flavor MAKE_COMMAND)' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses .VARIABLES' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+probe-state := $(.VARIABLES)' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses command-variables' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+probe-state := $(-*-command-variables-*-)' "$@"
+
 ((failures == 0))
