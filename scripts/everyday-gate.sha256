@@ -8,3 +8,5 @@ ef0b5393c5b8cca02bf5402e3c601ea774b15b0cb94a67bc6e3892d08a48127b  .flox/env/mani
 b612e20a25a0568bc9124671eedfe2e5c2238c8df3c6de097f1bf6ebcf1aa789  Makefile (bytes)
 9892c0862938d58b898964f0ad8441afafca7293805cf24d29aa5870b32050fc  package.json (bytes)
 29f1e4f4785bb99ce903006b2aa38702a1528e8695422ea9a52f99e002189abe  go.mod (paths)
+acdebea7026159c69657b2fb310aef2e04ded84e5d2d193fc2c002769ee6afc7  python/pyproject.toml (pytest and coverage tables)
+a9f1b8fe126ffbf58a02c32be43815c26ad60d7891815bb55e8a95771bbb92d0  typescript/vitest.config.ts (bytes)

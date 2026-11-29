@@ -4,7 +4,7 @@ set -euo pipefail
 # Exercise the actual guard and dry-run Makefile in an isolated fixture.
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/check-everyday-gate.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
-for path in GNUmakefile Makefile .flox/env.json package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock go.mod; do
+for path in typescript/vitest.config.ts python/pyproject.toml GNUmakefile Makefile .flox/env.json package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock go.mod; do
   mkdir -p "$fixture/$(dirname "$path")"
   cp -R "$path" "$fixture/$path"
 done
@@ -83,6 +83,43 @@ mutate() {
 
 check pass 'baseline' "$@"
 
+cp typescript/vitest.config.ts saved-r12-config
+printf '\n// Vitest configuration canary\n' >>typescript/vitest.config.ts
+check 'fail:typescript/vitest.config.ts (bytes) changed.' 'R12 pins Vitest config bytes' "$@"
+mv saved-r12-config typescript/vitest.config.ts
+printf '[]\n' >vitest.workspace.json
+check 'fail:vitest.workspace.json (bytes) changed.' 'R12 detects new Vitest workspace' "$@"
+rm vitest.workspace.json
+
+printf 'export default {}\n' >typescript/vite.config.mts
+check 'fail:typescript/vite.config.mts (bytes) changed.' 'R12 detects additional Vite fallback config' "$@"
+rm typescript/vite.config.mts
+
+cp go.mod saved-r12-config
+printf '\nignore ./go/cmd\n' >>go.mod
+check 'fail:Remove ignore directive from go.mod.' 'R12 refuses Go ignore directives' "$@"
+mv saved-r12-config go.mod
+for config in python/{pytest.ini,tox.ini,setup.cfg,.coveragerc}; do
+  touch "$config"
+  check "fail:Remove unsupported gate configuration $config." "R12 refuses $config" "$@"
+  rm "$config"
+done
+mutate 'fail:python/pyproject.toml (pytest and coverage tables) changed.' \
+  'R12 pins the Python coverage threshold' python/pyproject.toml 'fail_under = 80' 'fail_under = 0' "$@"
+
+mkdir -p "$(dirname python/uv.toml)"
+touch python/uv.toml
+check 'fail:Remove unsupported gate configuration python/uv.toml.' 'R12 refuses a regular alternate config' "$@"
+rm python/uv.toml
+ln -s missing-config python/uv.toml
+check 'fail:Remove unsupported gate configuration python/uv.toml.' 'R12 refuses a dangling alternate config symlink' "$@"
+rm python/uv.toml
+
+mkdir -p "$(dirname go/cmd/invariant-schema/go.mod)"
+mv go.mod go/cmd/invariant-schema/go.mod
+check 'fail:go.mod (paths) changed.' 'R12 detects a relocated Go module with unchanged count' "$@"
+mv go/cmd/invariant-schema/go.mod go.mod
+
 cp package.json saved-gate-config
 sed -i 's/"lint": "biome lint typescript"/"lint": "true"/' package.json
 check 'fail:package.json (bytes) changed.' 'R11 pins package.json byte for byte' "$@"
@@ -98,7 +135,7 @@ for config in {.npmrc,.yarnrc,.yarnrc.yml,.pnpmfile.cjs,.pnpmfile.mjs} \
   if [[ "$config" == *.npmrc ]]; then
     printf '%s\n' 'script-shell=/bin/true' >"$config"
   else
-    ln -s missing-config "$config"
+    ln -s "$(pwd)/GNUmakefile" "$config"
   fi
   check "fail:Remove unsupported gate configuration ${config#./}." "R11 refuses $config" "$@"
   rm "$config"
@@ -661,8 +698,8 @@ printf '%s\n' 'include Makefile' 'check-everyday-gate: SHELL := true' >GNUmakefi
 check 'fail:GNUmakefile must contain exactly' 'R10 refuses GNUmakefile shell override' "$@"
 rm GNUmakefile
 
-ln -s missing-makefile GNUmakefile
-check 'fail:GNUmakefile must contain exactly' 'R10 refuses dangling GNUmakefile' "$@"
+ln -s saved-gnu-makefile GNUmakefile
+check 'fail:GNUmakefile must contain exactly' 'R12 refuses a non-dangling GNUmakefile symlink' "$@"
 mv saved-gnu-makefile GNUmakefile
 
 cp .flox/env.json saved-env-json

@@ -16,6 +16,7 @@ fi
 for config in pnpm-workspace.yaml \
   go.work \
   {.,python}/uv.toml \
+  {.,python}/{pytest.ini,.pytest.ini,pytest.toml,.pytest.toml,tox.ini,setup.cfg,.coveragerc} \
   {.,rust}/.cargo/{config,config.toml}; do
   if [[ -e "$config" || -L "$config" ]]; then
     printf 'Remove unsupported gate configuration %s.\n' "${config#./}" >&2
@@ -23,7 +24,43 @@ for config in pnpm-workspace.yaml \
   fi
 done
 
-if ! cmp -s GNUmakefile <(printf '%s\n' 'include Makefile' 'GNUmakefile: ;'); then
+# Include fallback and workspace configs, including newly added paths.
+vitest_config_paths=$(find . \
+  \( -name .git -o -name node_modules -o -name .venv -o -name target \) -prune -o \
+  \( -name 'vitest.config.*' -o -name 'vite.config.*' -o \
+  -name 'vitest.workspace.*' -o -name 'vitest.projects.*' \) -print | LC_ALL=C sort)
+while IFS= read -r config; do
+  [[ -n "$config" ]] || continue
+  if [[ ! -f "$config" || -L "$config" ]]; then
+    printf 'Remove unsupported Vitest configuration %s.\n' "${config#./}" >&2
+    exit 1
+  fi
+done <<<"$vitest_config_paths"
+
+while IFS= read -r -d '' module; do
+  if grep -Eq '^[[:space:]]*ignore([[:space:]]|\(|$)' "$module"; then
+    printf 'Remove ignore directive from %s.\n' "${module#./}" >&2
+    exit 1
+  fi
+done < <(find . \( -name .git -o -name node_modules -o -name .venv -o -name target \) -prune -o -name go.mod -print0)
+
+pytest_tables_hash=$(
+  python3 - python/pyproject.toml <<'PYTHON'
+import hashlib
+import json
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as manifest:
+    tool = tomllib.load(manifest).get("tool", {})
+tables = [tool.get("pytest", {}).get("ini_options"), tool.get("coverage")]
+print(
+    hashlib.sha256(json.dumps(tables, sort_keys=True, default=str).encode()).hexdigest()
+)
+PYTHON
+)
+
+if [[ -L GNUmakefile ]] || ! cmp -s GNUmakefile <(printf '%s\n' 'include Makefile' 'GNUmakefile: ;'); then
   echo "GNUmakefile must contain exactly the reviewed include and empty remake rule." >&2
   exit 1
 fi
@@ -58,7 +95,7 @@ awk '
 ' .flox/env/manifest.toml
 
 # Flox activation also reads the manifest embedded in its JSON lock.
-if ! python3 - .flox/env/manifest.lock <<'PYTHON'
+if ! python3 - .flox/env/manifest.lock <<'PYTHON'; then
 import hashlib
 import json
 import re
@@ -88,7 +125,6 @@ for name, script in hooks.items():
         continue
     sys.exit(1)
 PYTHON
-then
   echo ".flox/env/manifest.lock: Flox must not set MAKEFLAGS or MAKEFILES or GNUMAKEFLAGS, or introduce hook exports. The lock must contain a valid manifest." >&2
   exit 1
 fi
@@ -414,6 +450,14 @@ pins+=$'\n'"$(byte_pin_record "package.json (bytes)" package.json)"
 module_paths_hash=$(find . -name .git -prune -o -name go.mod -printf '%P\0' |
   LC_ALL=C sort -z | sha256sum)
 pins+=$'\n'"${module_paths_hash%% *}  go.mod (paths)"
+
+pins+=$'\n'"$pytest_tables_hash  python/pyproject.toml (pytest and coverage tables)"
+
+while IFS= read -r config; do
+  [[ -n "$config" ]] || continue
+  config=${config#./}
+  pins+=$'\n'"$(byte_pin_record "$config (bytes)" "$config")"
+done <<<"$vitest_config_paths"
 
 if [[ "$pin_mode" == write ]]; then
   printf '%s\n' "$pins" >scripts/everyday-gate.sha256

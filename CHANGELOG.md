@@ -20,6 +20,7 @@ but never silent wire-behavior regressions.
   Prevent implicit Makefile remakes, verify the complete pin list, announce changed pins, and check the Flox lock.
   Pin GNU Make’s default entry point and Flox environment metadata, and reject new lock hook exports.
   Pin npm scripts and Go module paths, and refuse alternate project configuration.
+  Pin Vitest configuration and protect Go package discovery and Python test settings.
   Keep plans stable, validate explicitly before publishing, and reject hidden Make prefixes and CI failure masking.
 
 ## v0.17.1 — 2026-11-24
