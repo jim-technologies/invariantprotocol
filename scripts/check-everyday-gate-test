@@ -87,4 +87,37 @@ mutate fail 'CI uses everyday validation' .github/workflows/ci.yml \
   'run: flox activate -- make validate-full' \
   'run: flox activate -- make validate' "$@"
 
+# shellcheck disable=SC2016 # Match literal Makefile or workflow syntax.
+mutate fail 'release publishes before full validation' Makefile \
+  'release: validate-full ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	scripts/release.sh' \
+  'release:
+	scripts/release.sh
+	$(MAKE) validate-full' "$@"
+mutate fail 'CI adds an everyday gate step' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make validate-full
+      - run: flox activate -- make validate-everyday' "$@"
+mutate fail 'CI ignores failed validation' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        continue-on-error: true
+        run: flox activate -- make validate-full' "$@"
+mutate fail 'CI skips validation conditionally' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make validate-full
+        if: false' "$@"
+mutate fail 'everyday quotes the uncached GOFLAGS' Makefile \
+  'GOFLAGS=-mod=readonly go test -race' \
+  'GOFLAGS="-count=1" go test -race' "$@"
+mutate pass 'full accepts a positive count of ten' Makefile \
+  'go test -count=1 -race' \
+  'go test -count=10 -race' "$@"
+# shellcheck disable=SC2016 # Match literal Makefile or workflow syntax.
+mutate fail 'coverage helper shifts away the count flag' scripts/coverage_go.sh \
+  'go test "$@"' \
+  'shift; go test "$@"' "$@"
+mutate pass 'coverage helper accepts a positive count of ten' Makefile \
+  'scripts/coverage_go.sh -count=1' \
+  'scripts/coverage_go.sh -count=10' "$@"
+
 ((failures == 0))

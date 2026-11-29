@@ -6,26 +6,42 @@ make_plan() {
   "$1" --no-print-directory -n "${@:2}"
 }
 
+# Require every full-gate recipe line before the first publishing command.
+check_release_order() {
+  local full=$1 release=$2 publisher=$3
+  if ! awk -v publisher="$publisher" '
+    NR == FNR { checks[++count] = $0; next }
+    $0 ~ publisher {
+      published = 1
+      exit
+    }
+    $0 == checks[done + 1] { done++ }
+    END { exit (!published || !count || done != count) }
+  ' <(printf '%s\n' "$full") <(printf '%s\n' "$release"); then
+    echo "Release must complete full validation before publishing." >&2
+    return 1
+  fi
+}
+
 plan="$(make_plan "$1" validate)"
 # Coverage delegates the Go command to this helper.
 if [[ "$plan" == *scripts/coverage_go.sh* ]]; then
   plan+=$'\n'"$(cat scripts/coverage_go.sh)"
 fi
 
-if printf '%s\n' "$plan" | grep -Ein -- '(^|[=[:space:]])-count([=[:space:]]+)1([^[:digit:]]|$)|(^|[^[:alnum:]_])(firefox|webkit)([^[:alnum:]_]|$)|PLAYWRIGHT_PROJECTS=.?all([^[:alnum:]_]|$)'; then
+if printf '%s\n' "$plan" | grep -Ein -- "(^|[=\"'[:space:]])-count[=[:space:]]+0*[1-9][[:digit:]]*([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(firefox|webkit)([^[:alnum:]_]|$)|PLAYWRIGHT_PROJECTS=.?all([^[:alnum:]_]|$)"; then
   echo "The everyday gate must use cached Go tests and Chromium." >&2
   exit 1
 fi
 
 check_full() {
-  local target=$1 plan
-  plan="$(make_plan "$2" "$target")"
+  local plan=$1 target=$2
   if ! awk '
     BEGIN { RS = "[;\n]|&&|[|][|]" }
     /(^|[[:space:]])go[[:space:]]+test([[:space:]]|$)/ {
       tests++
-      if ($0 !~ /[[:space:]]-count(=|[[:space:]]+)1([[:space:]]|$)/) {
-        print "Missing -count=1: " $0
+      if ($0 !~ /[[:space:]]-count(=|[[:space:]]+)0*[1-9][[:digit:]]*([[:space:]]|$)/) {
+        print "Missing a positive -count: " $0
         bad = 1
       }
     }
@@ -37,25 +53,67 @@ check_full() {
 
   # The coverage recipe passes its arguments to the helper's Go test.
   if ! awk '
+    BEGIN { RS = "[;\n]|&&|[|][|]" }
+    /^[[:space:]]*(shift([[:space:]]|$)|set[[:space:]]+--([[:space:]]|$))/ { args_changed = 1 }
     /(^|[[:space:]])go[[:space:]]+test([[:space:]]|$)/ {
       tests++
-      if ($0 !~ /[[:space:]]"[$]@"([[:space:]]|$)/) bad = 1
+      if (args_changed || $0 !~ /[[:space:]]"[$]@"([[:space:]]|$)/) bad = 1
     }
     END { exit (bad || !tests) }
   ' scripts/coverage_go.sh ||
-    ! grep -Eq '^[[:space:]]*scripts/coverage_go[.]sh[[:space:]]+-count=1([[:space:]]|$)' <<<"$plan" ||
+    ! grep -Eq '^[[:space:]]*scripts/coverage_go[.]sh[[:space:]]+-count=0*[1-9][[:digit:]]*([[:space:]]|$)' <<<"$plan" ||
     grep -E '^[[:space:]]*scripts/coverage_go[.]sh([[:space:]]|$)' <<<"$plan" |
-    grep -Evq '^[[:space:]]*scripts/coverage_go[.]sh[[:space:]]+-count=1([[:space:]]|$)'; then
-    echo "$target must pass -count=1 through the Go coverage helper." >&2
+    grep -Evq '^[[:space:]]*scripts/coverage_go[.]sh[[:space:]]+-count=0*[1-9][[:digit:]]*([[:space:]]|$)'; then
+    echo "$target must pass a positive -count through the Go coverage helper." >&2
     return 1
   fi
 }
 
-check_full validate-full "$1"
-check_full release "$1"
+full_plan="$(make_plan "$1" validate-full)"
+release_plan="$(make_plan "$1" release)"
+check_full "$full_plan" validate-full
+check_full "$release_plan" release
+check_release_order "$full_plan" "$release_plan" '(^|[[:space:];&])scripts/release[.]sh([[:space:];&]|$)'
 
-if ! grep -Eq '^[[:space:]]*run: flox activate -- make validate-full[[:space:]]*$' .github/workflows/ci.yml ||
-  grep -Eq '^[[:space:]]*run:.*[[:space:]]make[[:space:]]+validate(-everyday)?([[:space:]]|$)' .github/workflows/ci.yml; then
-  echo "CI must run make validate-full." >&2
+# Pin the gate commands to their jobs and reject steps that can skip or mask them.
+if ! awk '
+  function finish_step() {
+    if (required_step && weakened) bad = 1
+    required_step = weakened = 0
+  }
+  BEGIN { expected["validate"] = "flox activate -- make validate-full" }
+  /^jobs:[[:space:]]*$/ { jobs = 1; next }
+  /^[^ #]/ { jobs = 0 }
+  jobs && /^  [a-z-]+:[[:space:]]*$/ {
+    finish_step()
+    job = $1
+    sub(/:$/, "", job)
+    steps = 0
+  }
+  jobs && /^    steps:[[:space:]]*$/ { steps = 1 }
+  function weak_option(line) {
+    return line ~ /if:/ || line !~ /continue-on-error:[[:space:]]*false[[:space:]]*$/
+  }
+  jobs && /^    (continue-on-error|if):/ && job in expected && weak_option($0) { bad = 1 }
+  jobs && steps && /^      - / { finish_step() }
+  jobs && steps && /^      (  |- )run:/ {
+    run = $0
+    sub(/^[[:space:]]*(-[[:space:]]+)?run:[[:space:]]*/, "", run)
+    sub(/[[:space:]]+$/, "", run)
+    if (job in expected && run == expected[job]) {
+      found[job]++
+      required_step = 1
+    }
+  }
+  jobs && steps && /^      (  |- )(continue-on-error|if):/ && weak_option($0) { weakened = 1 }
+  /^[[:space:]]*#/ { next }
+  /(^|[[:space:]])make[[:space:]]+validate(-everyday)?([^[:alnum:]_-]|$)/ { bad = 1 }
+  END {
+    finish_step()
+    for (job in expected) if (found[job] != 1) bad = 1
+    exit bad
+  }
+' .github/workflows/ci.yml; then
+  echo "CI must run the required full validation steps without skips or masked failures." >&2
   exit 1
 fi

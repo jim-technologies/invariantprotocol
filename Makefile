@@ -24,9 +24,13 @@ build: node_modules/.package-lock.json ## Build every language package and comma
 # CI runs validate-full in one job (see MAKEFILE-CONTRACT.md).
 .PHONY: validate-everyday validate-full
 validate: ## Run the everyday gate.
+	$(MAKE) check-everyday-gate
+	$(MAKE) validate-everyday
+
+.PHONY: check-everyday-gate
+check-everyday-gate: ## Check validation direction and run the guard self-test.
 	@scripts/check-everyday-gate "$(MAKE_COMMAND)"
 	@scripts/check-everyday-gate-test "$(MAKE_COMMAND)"
-	$(MAKE) validate-everyday
 
 validate-everyday: validate-static verify-generate coverage-go-cached coverage-python coverage-rust coverage-typescript race-go-cached
 
