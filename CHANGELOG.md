@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is pre-1.0 so 0.x minor releases may include deliberate API changes,
 but never silent wire-behavior regressions.
 
+## Unreleased
+
+- Use cached Go race tests in the everyday gate and uncached race tests in the release and CI gate.
+
 ## v0.17.1 — 2026-11-24
 
 - Expose scoped outbound HTTP response metadata and Connect error reasons.

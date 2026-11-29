@@ -831,7 +831,8 @@ dependency, or a `protoc -I` path) so
 flox activate
 make generate
 make build
-make validate     # the full gate: static checks, generated-code staleness, coverage-gated suites, Go race detector
+make validate     # everyday gate with cached Go coverage and race tests
+make validate-full # same checks with uncached Go tests
 make security
 make integration  # Includes local LanceDB plus Docker-backed PostgreSQL/Atlas and ClickHouse
 make parity-release
@@ -851,10 +852,9 @@ before a maintainer runs `make release`, which creates and pushes its single
 annotated `vX.Y.Z` tag. Tag pushes rerun the same gate; the audit workflow
 verifies clean Git installs and can be dispatched on demand.
 
-The verb grammar follows [MAKEFILE-CONTRACT.md](MAKEFILE-CONTRACT.md):
-`make validate` is the single gate, and CI runs exactly
-`flox activate -- make validate` — every toolchain comes from the Flox
-manifest, so CI cannot drift from the local gate.
+The [Makefile contract](MAKEFILE-CONTRACT.md) defines the standard verbs.
+Use `flox activate -- make validate` for everyday work. CI and releases run
+`make validate-full` with the same Flox toolchain and uncached Go tests.
 `make release` is the one publishing verb. It refuses a dirty tree (untracked
 files included), a `HEAD` that is not on `origin/main`, a first `CHANGELOG.md`
 heading other than `## vVERSION`, or a `vVERSION` tag that already exists

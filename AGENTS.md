@@ -75,7 +75,8 @@ language-native patterns over forced symmetry.
 
 `conformance/feature-parity.json` is the release contract. Every portable Core
 feature needs idiomatic APIs and behavioral test evidence in Go, Python, Rust,
-and TypeScript before a repository tag may ship. Run `make parity` while
+and TypeScript before a repository tag may ship. Use `make validate` for cached Go race tests and `make validate-full` for
+uncached race tests. CI and `make release` run the full gate. Run `make parity` while
 developing and `make parity-release` before tagging. Do not mark a row supported
 merely because similarly named methods exist; metadata, statuses, deadlines,
 cancellation, limits, lifecycle, locally generated message types, and method
@@ -547,7 +548,8 @@ and runtime projections are derived from the exact same compiled graph.
 flox activate
 make generate        # regenerate proto stubs and descriptor artifacts
 make build           # build every language package and command
-make validate        # the full gate: static checks, generated-code staleness, coverage floors, Go race detector
+make validate        # everyday gate with cached Go coverage and race tests
+make validate-full   # same checks with uncached Go tests
 make security        # secrets, integrity, and vulnerability checks
 make integration     # Local LanceDB plus Git/Connect and Docker-backed PostgreSQL/ClickHouse
 make parity-release  # strict portable-feature gate before one root tag

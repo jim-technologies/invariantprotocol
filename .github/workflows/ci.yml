@@ -35,4 +35,4 @@ jobs:
           # Set only while a documented 0.x protobuf break awaits its release
           # (see scripts/check_breaking.sh); unset, it is an empty string.
           INVARIANT_ALLOW_PROTO_BREAK: ${{ vars.INVARIANT_ALLOW_PROTO_BREAK }}
-        run: flox activate -- make validate
+        run: flox activate -- make validate-full

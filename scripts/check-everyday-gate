@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Expand only the everyday target and its prerequisites, never the full gate.
+plan="$("$1" --no-print-directory -n validate-everyday)"
+# Coverage delegates the Go command to this helper.
+if [[ "$plan" == *scripts/coverage_go.sh* ]]; then
+  plan+=$'\n'"$(cat scripts/coverage_go.sh)"
+fi
+
+if printf '%s\n' "$plan" | grep -Ein -- '(^|[[:space:]])-count([=[:space:]]+)1([^[:digit:]]|$)|(^|[^[:alnum:]_])(firefox|webkit)([^[:alnum:]_]|$)|PLAYWRIGHT_PROJECTS=.?all([^[:alnum:]_]|$)'; then
+  echo "The everyday gate must use cached Go tests and Chromium." >&2
+  exit 1
+fi
