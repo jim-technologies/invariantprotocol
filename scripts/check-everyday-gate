@@ -14,6 +14,7 @@ preflight() {
       match(command, /^[[:space:]@+-]*/)
       if (substr(command, 1, RLENGTH) ~ /[+-]/) reject("error-ignoring or forced recipe prefix")
       command = substr(command, RLENGTH + 1)
+      if (command ~ /^[$]([^$]|$)/ && command !~ /^[$]([(]MAKE[)]|[{]MAKE[}])[[:space:]]/) reject("recipe must not start with a Make expansion")
       if (command ~ /[$][(]MAKE[)]|[$][{]MAKE[}]/) {
         if (command !~ /^[$]([(]MAKE[)]|[{]MAKE[}])[[:space:]]+(-k[[:space:]]+)?(check-everyday-gate|validate-everyday|validate-full|release-check)([[:space:]]+VALIDATE_FULL_SLICE=)?[[:space:]]*$/)
           reject("recursive Make must be a standalone gate command")
@@ -21,14 +22,14 @@ preflight() {
       if (release) {
         sub(/[[:space:]]+$/, "", command)
         release_lines++
-        if (command == publisher && !published) published = 1
-        else if (!published && release_lines == 1) {
+        if (release_lines == 1) {
           recursive = sub(/^[$]([(]MAKE[)]|[{]MAKE[}])[[:space:]]+(-k[[:space:]]+)?/, "", command)
           if (!recursive || command != target slice) reject("release must run full validation before its publisher")
-        } else reject("unexpected release command")
+        } else if (release_lines == 2 && command == publisher) published = 1
+        else reject("unexpected release command")
       }
     }
-    FNR == 1 { release = 0 }
+    FNR == 1 { release = release_rule = conditional_depth = 0 }
     { line = $0
       while (line ~ /\\$/ && (getline next_line) > 0) {
         sub(/\\$/, "", line)
@@ -36,6 +37,7 @@ preflight() {
       }
     }
     line ~ /^[ ]*#/ { next }
+    line ~ /^[[:space:]]*((override|export|private)[[:space:]]+)*define([[:space:]]|$)/ { reject("multi-line define is not allowed") }
     line ~ /(^|[^[:alnum:]_])(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MFLAGS|MAKELEVEL|MAKECMDGOALS|MAKE_RESTARTS|MAKE_TERMOUT|MAKE_TERMERR)([^[:alnum:]_]|$)|^[[:space:]]*[.](IGNORE|ONESHELL|RECIPEPREFIX)([[:space:]:+?=]|$)/ {
       reject("unsafe Make directive or special Make variable")
     }
@@ -57,9 +59,17 @@ preflight() {
     { sub(/#.*/, "", line) }
     line ~ /^[[:space:]]*$/ { next }
     {
-      release = line ~ /^[[:space:]]*release[[:space:]]*:([^=]|$)/
+      if (line ~ /^[[:space:]]*(ifeq|ifneq|ifdef|ifndef|else|endif)([[:space:]]|$)/) {
+        if (release_rule) reject("release rules must not contain Make conditionals")
+        if (line ~ /^[[:space:]]*if/) conditional_depth++
+        if (line ~ /^[[:space:]]*endif/) conditional_depth--
+        next
+      }
+      release = line ~ /^[^:=;]*(^|[[:space:]])release([[:space:]][^:=;]*)?[[:space:]]*::?([^=]|$)/
+      release_rule = release || line ~ /^[^:=;]*(^|[[:space:]])release-check([[:space:]][^:=;]*)?[[:space:]]*::?([^=]|$)/
       if (release && line ~ /;/) reject("release requires separate recipe lines")
-      if (line ~ /^[[:space:]]*(release|release-check)[[:space:]]*:/ && line ~ /[$]/) reject("release prerequisites must be literal")
+      if (release_rule && line ~ /[$]/) reject("release prerequisites must be literal")
+      if (release_rule && conditional_depth) reject("release rules must not contain Make conditionals")
       if (line ~ /^[^=:#]+:[^=]*;/) {
         sub(/^[^;]*;/, "", line)
         recipe(line)
@@ -75,7 +85,7 @@ preflight() {
 # Inspect validation plans only after the static preflight has succeeded.
 make_plan() {
   local output
-  output=$(env -u MAKEFLAGS -u GNUMAKEFLAGS -u MFLAGS -u MAKEFILES "$1" --no-print-directory -n "${@:2}") || return
+  output=$(env -u MAKEFLAGS -u GNUMAKEFLAGS -u MFLAGS -u MAKEFILES "$1" --no-print-directory -n -B "${@:2}") || return
   reject_masking "$output" || return
   printf '%s\n' "$output"
 }
@@ -169,14 +179,17 @@ check_go_tests() {
 check_ci_floor() {
   local workflow=$1
   shift
-  if grep -En '^[[:space:]]*(-[[:space:]]+)?continue-on-error[[:space:]]*:' "$workflow" >&2; then
+  if grep -En 'continue-on-error|^[[:space:]]*(-[[:space:]]+)?[?]([[:space:]]|$)|[\\]' "$workflow" >&2; then
     echo "CI must propagate validation failures." >&2
     return 1
   fi
   local slice suffix
   for slice in "$@"; do
     suffix=${slice:+[[:space:]]+VALIDATE_FULL_SLICE=$slice}
-    if ! grep -Eq "^[[:space:]]*(-[[:space:]]+)?run:[[:space:]]+(flox[[:space:]]+activate[[:space:]]+--[[:space:]]+)?make[[:space:]]+validate-full${suffix}[[:space:]]*$" "$workflow"; then
+    if ! awk -v re="^[[:space:]]*(-[[:space:]]+)?run:[[:space:]]+(flox[[:space:]]+activate[[:space:]]+--[[:space:]]+)?make[[:space:]]+validate-full${suffix}[[:space:]]*\$" '
+      pending && $0 !~ /^[[:space:]]*(#|$)/ { match($0, /^ */); if (RLENGTH > key) bad = 1; else ok = 1; pending = 0 }
+      $0 ~ re { match($0, /^[[:space:]]*(-[[:space:]]+)?/); key = RLENGTH; pending = 1 }
+      END { exit !((ok || pending) && !bad) }' "$workflow"; then
       echo "CI must run make validate-full${slice:+ VALIDATE_FULL_SLICE=$slice}." >&2
       return 1
     fi

@@ -54,7 +54,8 @@ parity: ## Validate and report the cross-language feature contract.
 parity-release: ## Reject a release while any core feature lacks four-language support.
 	python3 scripts/check_feature_parity.py --release
 
-release: validate-full ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+release: ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	$(MAKE) validate-full
 	scripts/release.sh
 
 release-test: ## Pin the release guards and the tag push in throwaway Git fixtures.

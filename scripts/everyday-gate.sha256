@@ -1,4 +1,4 @@
 1a516dc397eb15e0107875896dc750a75f695f1c08fb3bb4ea25c5a3ab64d375  Makefile (validate-full)
-44eac525c496e226ec5eb5e325153727410d2ccc2f5ccef249ef207bef4fdd25  Makefile (release)
+56cbeeeb834a2eccbedcd9e3e49c4e127a2a2a99eee89728d7aa7959c6a9c279  Makefile (release)
 99492e0c9633f8e0cec17fe519eb7045b1a9266c9e6e28dff3f1c423a07bf5b3  .github/workflows/ci.yml
 7fb63067de9a441575baed36616b9fbce88765742e047ead3be18c8376403217  scripts/coverage_go.sh
