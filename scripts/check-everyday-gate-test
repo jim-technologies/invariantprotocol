@@ -533,4 +533,153 @@ mutate 'fail:Make must not inspect how it was invoked or compute variable names'
   '.DEFAULT_GOAL := help
 probe-state := $(-*-command-variables-*-)' "$@"
 
+append_make_probe() {
+  local expected=$1 label=$2 line=$3
+  shift 3
+  cp Makefile saved-makefile
+  printf '\n%s\n' "$line" >>Makefile
+  check "$expected" "$label" "$@"
+  mv saved-makefile Makefile
+}
+
+mutate 'fail:unsafe Make assignment' 'R8 P1 refuses target-specific MAKE_COMMAND before release' Makefile \
+  'release: ##' \
+  'release: MAKE_COMMAND := true
+release: ##' "$@"
+
+append_make_probe 'fail:unsafe Make assignment' 'R8 P1b refuses target-specific MAKE_COMMAND after release' \
+  'release: MAKE_COMMAND := true' "$@"
+
+append_make_probe 'fail:unsafe Make assignment' 'R8 refuses target-specific MAKE without whitespace' \
+  'release:MAKE:=true' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Makefile (bytes) changed.' 'R8 P2 pins a plan-preserving computed value lookup' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: $(if $(findstring n,$(firstword -$(value MAKE$()FLAGS))),check-everyday-gate validate-static verify-generate coverage race-go) ## Run the gate with an uncached Go race suite.' "$@"
+
+append_make_probe 'fail:unexpected Make shell override' 'R8 P3 refuses target-specific SHELL without whitespace' \
+  'validate-full:SHELL:=true' "$@"
+
+append_make_probe 'fail:unexpected Make shell override' 'R8 P3b refuses target-specific .SHELLFLAGS without whitespace' \
+  'validate-full:.SHELLFLAGS:=-c exit' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R8 P4 even comment backslashes do not hide origin' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  '# Full gate \\
+ifeq ($(origin MAKE_COMMAND),command line)
+validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
+# Real runs \\
+else
+# \\
+validate-full:
+# \\
+endif' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'R8 P4b even comment backslashes do not hide MAKEFLAGS' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  '# Full gate \\
+ifneq ($(findstring n,$(firstword -$(MAKEFLAGS))),)
+validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
+# Real runs \\
+else
+# \\
+validate-full:
+# \\
+endif' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:Make must not execute functions with side effects during planning' 'R8 P6a refuses indirect shell expansion' \
+  'GATE_NOTE := $(call shell,scripts/release.sh)' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:Make must not execute functions with side effects during planning' 'R8 P6b refuses triple-dollar shell expansion' \
+  'GATE_NOTE := $$$(shell scripts/release.sh)' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:unsafe Make directive or special Make variable' 'R8 P6c refuses secondary expansion' \
+  '.SECONDEXPANSION:
+validate-full: $$(shell scripts/release.sh)' "$@"
+
+touch race-go
+mutate 'fail:Makefile (bytes) changed.' 'R8 P5 pins a phony target shadowed by a file' Makefile \
+  ' test-go race-go test-python ' \
+  ' test-go test-python ' "$@"
+rm race-go
+
+printf '%s\n' 'include Makefile' 'validate-full: SHELL := true' >GNUmakefile
+check 'fail:Only Makefile may define validation' 'R8 P7 refuses GNUmakefile' "$@"
+rm GNUmakefile
+
+printf '%s\n' 'include Makefile' 'validate-full: SHELL := true' >makefile
+check 'fail:Only Makefile may define validation' 'R8 P7 refuses makefile' "$@"
+rm makefile
+
+ln -s missing-makefile GNUmakefile
+check 'fail:Only Makefile may define validation' 'R8 refuses dangling GNUmakefile' "$@"
+rm GNUmakefile
+
+mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses Flox MAKEFLAGS' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+MAKEFLAGS = "n"' "$@"
+
+mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses Flox MAKEFILES' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+MAKEFILES = "n"' "$@"
+
+mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses a quoted Flox key' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+"MAKEFLAGS" = "n"' "$@"
+
+mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses an escaped Flox key' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+"MAKE\u0046LAGS" = "n"' "$@"
+
+mutate 'fail:.flox/env/manifest.toml (bytes) changed.' 'R8 pins a Flox comment edit' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+# Reviewed vars' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:Make must not inspect how it was invoked or compute variable names' 'R8 MR1 covers brace-form origin' \
+  'GATE_NOTE := ${origin MAKE_COMMAND}' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:Make must not inspect how it was invoked or compute variable names' 'R8 MR2 covers an entirely computed name' \
+  'GATE_NOTE := $($(v))' "$@"
+
+cp Makefile saved-makefile
+sed '0,/^$/{s/^$/\r/;}' saved-makefile >Makefile
+check 'fail:Makefile (bytes) changed.' 'R8 pins raw CRLF bytes' "$@"
+mv saved-makefile Makefile
+
+append_make_probe 'fail:Makefile (bytes) changed.' 'R8 pins a Makefile comment edit' \
+  '# Reviewed Makefile' "$@"
+
+real_make=$1
+export real_make
+cat >make-probe <<'STUB'
+#!/usr/bin/env bash
+if [[ -v MAKE_COMMAND ]]; then
+  echo "Unexpected MAKE_COMMAND in environment" >&2
+  exit 1
+fi
+for argument; do
+  if [[ "$argument" == MAKE_COMMAND=* ]]; then
+    echo "Unexpected MAKE_COMMAND override" >&2
+    exit 1
+  fi
+done
+exec "$real_make" "$@"
+STUB
+chmod +x make-probe
+check pass 'R8 plans without overriding MAKE_COMMAND' ./make-probe "${@:2}"
+MAKE_COMMAND=true check pass 'R8 clears inherited MAKE_COMMAND' ./make-probe "${@:2}"
+
 ((failures == 0))

@@ -1,6 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -e GNUmakefile || -L GNUmakefile || -e makefile || -L makefile ]]; then
+  echo "Only Makefile may define validation: remove GNUmakefile or makefile." >&2
+  exit 1
+fi
+
+# Reject Make startup settings in bare, quoted, dotted, or inline TOML keys.
+# Flox can decode escaped quoted keys, so reject those before re-pinning too.
+awk '
+  /^[[:space:]]*#/ { next }
+  /(^|[.{,])[[:space:]]*(MAKEFLAGS|"MAKEFLAGS"|\047MAKEFLAGS\047|MAKEFILES|"MAKEFILES"|\047MAKEFILES\047)[[:space:]]*=/ ||
+  /(^|[.{,])[[:space:]]*"([^"\\]|\\.)*\\[^"]*"([[:space:]]*[.=])/ {
+    print FILENAME ":" FNR ": Flox must not set MAKEFLAGS or MAKEFILES or use escaped keys." > "/dev/stderr"
+    bad = 1
+  }
+  END { exit bad }
+' .flox/env/manifest.toml
+
 # Check Make syntax that a dry run would hide or execute.
 preflight() {
   local publisher=$1 recursive_target=$2 slice_arg=$3
@@ -31,28 +48,28 @@ preflight() {
     }
     FNR == 1 { release = release_rule = conditional_depth = 0 }
     { line = $0
-      while (line ~ /\\$/ && (getline next_line) > 0) {
+      while (match(line, /\\+$/) && RLENGTH % 2 && (getline next_line) > 0) {
         sub(/\\$/, "", line)
         line = line " " next_line
       }
     }
     line ~ /^[ ]*#/ { next }
     line ~ /^[[:space:]]*((override|export|private)[[:space:]]+)*define([[:space:]]|$)/ { reject("multi-line define is not allowed") }
-    line ~ /(^|[^[:alnum:]_])(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MFLAGS|MAKELEVEL|MAKECMDGOALS|MAKE_RESTARTS|MAKE_TERMOUT|MAKE_TERMERR)([^[:alnum:]_]|$)|^[[:space:]]*[.](IGNORE|ONESHELL|RECIPEPREFIX)([[:space:]:+?=]|$)/ {
+    line ~ /(^|[^[:alnum:]_])(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MFLAGS|MAKELEVEL|MAKECMDGOALS|MAKE_RESTARTS|MAKE_TERMOUT|MAKE_TERMERR)([^[:alnum:]_]|$)|^[[:space:]]*[.](IGNORE|ONESHELL|RECIPEPREFIX|SECONDEXPANSION)([[:space:]:+?=]|$)/ {
       reject("unsafe Make directive or special Make variable")
     }
     line ~ /[$][({](origin|flavor)[[:space:]]|(^|[^[:alnum:]_])(MAKEOVERRIDES|[.]VARIABLES)([^[:alnum:]_]|$)|command-variables|[$][({][[:alnum:]_.-]*[$]/ {
       reject("Make must not inspect how it was invoked or compute variable names")
     }
-    line ~ /(^|[^$])[$][({](shell|eval|file)[[:space:]]/ {
+    line ~ /(^|[^$])([$][$])*[$][({](shell|eval|file)[[:space:]]|[$][({]call[[:space:]]/ {
       reject("Make must not execute functions with side effects during planning")
     }
     line ~ /^\t/ { recipe(line); next }
-    line ~ /(^|[[:space:]])(SHELL|[.]SHELLFLAGS)[[:space:]]*(:{1,3}|[+?!])?=/ &&
+    line ~ /(^|[^[:alnum:]_])(SHELL|[.]SHELLFLAGS)[[:space:]]*(:{1,3}|[+?!])?=/ &&
       line !~ /^(SHELL := bash|[.]SHELLFLAGS := -euo pipefail -c)$/ {
       reject("unexpected Make shell override")
     }
-    line ~ /(^|[[:space:]])MAKE[[:space:]]*(:{1,3}|[+?!])?=/ ||
+    line ~ /(^|[^[:alnum:]_])MAKE(_COMMAND)?[[:space:]]*(:{1,3}|[+?!])?=/ ||
       line ~ /^[[:space:]]*[^#=]+!=/ {
       reject("unsafe Make assignment")
     }
@@ -88,7 +105,7 @@ preflight() {
 # Inspect validation plans only after the static preflight has succeeded.
 make_plan() {
   local output
-  output=$(env -u MAKEFLAGS -u GNUMAKEFLAGS -u MFLAGS -u MAKEFILES "$1" --no-print-directory -n -B "${@:2}") || return
+  output=$(env -u MAKEFLAGS -u GNUMAKEFLAGS -u MFLAGS -u MAKEFILES -u MAKE_COMMAND "$1" --no-print-directory -n -B "${@:2}") || return
   reject_masking "$output" || return
   printf '%s\n' "$output"
 }
@@ -123,6 +140,14 @@ pin_record() {
   shift
   # Normalize only CRLF. YAML block scalars and shell plans can use whitespace.
   hash=$(sed 's/\r$//' "$@" | sha256sum) || return
+  printf '%s  %s\n' "${hash%% *}" "$label"
+}
+
+byte_pin_record() {
+  local label=$1 hash
+  shift
+  # Hash each named file separately so file boundaries and names are pinned too.
+  hash=$(sha256sum -- "$@" | sha256sum) || return
   printf '%s  %s\n' "${hash%% *}" "$label"
 }
 
@@ -249,8 +274,8 @@ check_full() {
   fi
 }
 
-full_plan="$(make_plan "$1" validate-full MAKE_COMMAND=make)"
-release_plan="$(make_plan "$1" release MAKE_COMMAND=make)"
+full_plan="$(make_plan "$1" validate-full)"
+release_plan="$(make_plan "$1" release)"
 workflow=.github/workflows/ci.yml
 
 if [[ "$pin_mode" == check ]]; then
@@ -279,6 +304,9 @@ pins=$(pin_record "Makefile (validate-full)" <<<"$full_plan")
 pins+=$'\n'"$(pin_record "Makefile (release)" <<<"$release_plan")"
 pins+=$'\n'"$(pin_record "$workflow" "$workflow")"
 pins+=$'\n'"$(pin_record scripts/coverage_go.sh scripts/coverage_go.sh)"
+
+pins+=$'\n'"$(byte_pin_record ".flox/env/manifest.toml (bytes)" .flox/env/manifest.toml)"
+pins+=$'\n'"$(byte_pin_record "Makefile (bytes)" Makefile)"
 
 if [[ "$pin_mode" == write ]]; then
   printf '%s\n' "$pins" >scripts/everyday-gate.sha256
