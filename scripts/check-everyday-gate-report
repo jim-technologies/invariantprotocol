@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Check the test counts from a gate runner's completed report."""
+
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FLOOR = "everyday-gate-floor.json"
+ROOT_FLOOR = "everydayGate.rootFloor"
+
+
+def name(value):
+    if not isinstance(value, str) or not value:
+        raise ValueError("missing test name")
+    return value
+
+
+def coverage_environment(environment):
+    result = subprocess.run(
+        ["cargo", "llvm-cov", "show-env", "--sh"],
+        env=environment,
+        stdout=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise ValueError("cannot determine Cargo coverage build environment")
+    coverage = environment.copy()
+    for line in result.stdout.splitlines():
+        export, assignment = shlex.split(line)
+        key, value = assignment.split("=", 1)
+        if export != "export" or not key.isidentifier():
+            raise ValueError("unexpected cargo llvm-cov environment output")
+        coverage[key] = value
+    coverage["CARGO_TARGET_DIR"] = coverage.get(
+        "CARGO_LLVM_COV_BUILD_DIR", coverage["CARGO_LLVM_COV_TARGET_DIR"]
+    )
+    return coverage
+
+
+def cargo_inventory(environment, scratch):
+    env = coverage_environment(environment)
+    env["LLVM_PROFILE_FILE"] = str(scratch / "inventory-%p.profraw")
+    flags = ["--workspace"]
+    result = subprocess.run(
+        ["cargo", "test", *flags, "--locked", "--no-run", "--message-format=json"],
+        env=env,
+        stdout=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise ValueError("cannot build Cargo test inventory")
+    binaries = {}
+    for line in result.stdout.splitlines():
+        event = json.loads(line)
+        if (
+            event["reason"] == "compiler-artifact"
+            and event["profile"]["test"]
+            and event["executable"]
+        ):
+            binaries[event["executable"]] = Path(event["manifest_path"]).parent
+    inventory = {}
+    for binary, directory in binaries.items():
+        listed = []
+        for flags in ([], ["--ignored"]):
+            result = subprocess.run(
+                [binary, "--list", *flags],
+                cwd=directory,
+                env=env,
+                stdout=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            if result.returncode:
+                raise ValueError(f"cannot list tests in {binary}")
+            listed.append(
+                {
+                    line.removesuffix(": test")
+                    for line in result.stdout.splitlines()
+                    if line.endswith(": test")
+                }
+            )
+        all_tests, ignored = listed
+        if not ignored <= all_tests:
+            raise ValueError(f"inconsistent test lists in {binary}")
+        inventory[binary] = sorted(all_tests - ignored)
+    return inventory
+
+
+def count_cargo(report):
+    binaries = json.loads(report.read_text())
+    if not isinstance(binaries, dict):
+        raise TypeError("expected Cargo test inventory")
+    return {
+        "binaries": len(binaries),
+        "tests": sum(len(set(tests)) for tests in binaries.values()),
+    }
+
+
+GO_TEST_PARSER = r"""package main
+
+import (
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+func testName(decl ast.Decl) string {
+	fn, ok := decl.(*ast.FuncDecl)
+	if !ok || fn.Recv != nil || fn.Type.Results != nil || fn.Type.TypeParams != nil {
+		return ""
+	}
+	name := fn.Name.Name
+	suffix, ok := strings.CutPrefix(name, "Test")
+	first, _ := utf8.DecodeRuneInString(suffix)
+	if !ok || name == "TestMain" || unicode.IsLower(first) || fn.Type.Params.NumFields() != 1 {
+		return ""
+	}
+	pointer, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return ""
+	}
+	switch t := pointer.X.(type) {
+	case *ast.Ident:
+		if t.Name == "T" {
+			return name
+		}
+	case *ast.SelectorExpr:
+		if t.Sel.Name == "T" {
+			return name
+		}
+	}
+	return ""
+}
+
+func run() error {
+	decoder := json.NewDecoder(os.Stdin)
+	tests := map[string][]string{}
+	for {
+		var pkg struct {
+			ImportPath, Dir           string
+			TestGoFiles, XTestGoFiles []string
+		}
+		if err := decoder.Decode(&pkg); err == io.EOF {
+			break
+		} else if err != nil {
+			return err
+		}
+		for _, file := range append(pkg.TestGoFiles, pkg.XTestGoFiles...) {
+			source, err := parser.ParseFile(token.NewFileSet(), filepath.Join(pkg.Dir, file), nil, parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			for _, decl := range source.Decls {
+				if name := testName(decl); name != "" {
+					tests[pkg.ImportPath] = append(tests[pkg.ImportPath], name)
+				}
+			}
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(tests)
+}
+
+func main() {
+	if err := run(); err != nil {
+		panic(err)
+	}
+}
+"""
+
+
+def go_test_names():
+    packages = subprocess.run(
+        ["go", "list", "-json", "./..."],
+        capture_output=True,
+        check=False,
+    )
+    if packages.returncode:
+        raise ValueError(
+            f"cannot list Go packages: {packages.stderr.decode(errors='replace')}"
+        )
+    with tempfile.TemporaryDirectory(prefix="gate-go-tests-") as tmp:
+        parser = Path(tmp, "testnames.go")
+        parser.write_text(GO_TEST_PARSER)
+        result = subprocess.run(
+            ["go", "run", str(parser)],
+            input=packages.stdout,
+            stdout=subprocess.PIPE,
+            check=False,
+        )
+    if result.returncode:
+        raise ValueError("cannot parse Go test declarations")
+    return {package: set(tests) for package, tests in json.loads(result.stdout).items()}
+
+
+def count_go(report, declared=None):
+    if declared is None:
+        declared = go_test_names()
+    packages = set()
+    actions = {
+        "start",
+        "run",
+        "pause",
+        "cont",
+        "output",
+        "pass",
+        "fail",
+        "skip",
+        "bench",
+        "attr",
+    }
+    for line in report.read_text().splitlines():
+        event = json.loads(line)
+        action = event["Action"]
+        if action == "build-output":
+            name(event["ImportPath"])
+            continue
+        if action not in actions:
+            raise ValueError(f"unexpected Go action {action}")
+        package = name(event["Package"])
+        if action == "pass" and "Test" in event:
+            test = name(event["Test"])
+            if test in declared.get(package, ()):
+                packages.add(package)
+    return {"packages": len(packages)}
+
+
+def count_pytest(report):
+    root = ET.parse(report).getroot()
+    if root.tag not in {"testsuites", "testsuite"}:
+        raise ValueError("expected pytest JUnit XML")
+    files = set()
+    for test in root.iter("testcase"):
+        file = name(test.attrib["file"])
+        if test.find("skipped") is None:
+            files.add(file)
+    return {"files": len(files)}
+
+
+def count_vitest(report):
+    result = json.loads(report.read_text())
+    if result["success"] is not True:
+        raise ValueError("Vitest did not report success")
+    files = set()
+    for suite in result["testResults"]:
+        file = name(suite["name"])
+        assertions = [test["status"] for test in suite["assertionResults"]]
+        if not set(assertions) <= {
+            "passed",
+            "failed",
+            "pending",
+            "todo",
+            "skipped",
+            "disabled",
+        }:
+            raise ValueError("unexpected Vitest assertion status")
+        if "passed" in assertions or "failed" in assertions:
+            files.add(file)
+    return {"files": len(files)}
+
+
+RUNNERS = {
+    "go-coverage": ("go", count_go),
+    "go-race": ("go", count_go),
+    "pytest": ("pytest", count_pytest),
+    "cargo-coverage": ("cargo", count_cargo),
+    "vitest": ("vitest", count_vitest),
+}
+UNITS = {
+    "go": {"packages"},
+    "vitest": {"files"},
+    "pytest": {"files"},
+    "cargo": {"binaries", "tests"},
+}
+
+
+def git(*args):
+    return subprocess.run(
+        ["git", "-C", str(ROOT), *args],
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GIT_")
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def read_floor(raw):
+    data = json.loads(raw)
+    if data.keys() != RUNNERS.keys():
+        raise ValueError(
+            f"expected floor entries for {', '.join(RUNNERS)}. "
+            f"Root can approve runner changes with {ROOT_FLOOR}."
+        )
+    for runner, (kind, _) in RUNNERS.items():
+        counts = data[runner]
+        if counts.keys() != UNITS[kind] or any(
+            type(n) is not int or n < 1 for n in counts.values()
+        ):
+            raise ValueError(f"invalid floor for {runner}")
+    return data
+
+
+def read_committed_floor(revision):
+    result = git("show", f"{revision}:{FLOOR}")
+    if not result.returncode:
+        return read_floor(result.stdout)
+    entry = git("ls-tree", revision, "--", FLOOR)
+    if entry.returncode or entry.stdout:
+        raise ValueError(f"cannot read committed floor {revision}:{FLOOR}")
+    return None
+
+
+def read_floors():
+    remote = git("show-ref", "--verify", "--hash", "refs/remotes/origin/main")
+    if remote.returncode or git("merge-base", "HEAD", remote.stdout.strip()).returncode:
+        raise ValueError("cannot resolve merge-base with refs/remotes/origin/main")
+    tree = git("rev-parse", "--verify", "HEAD^{tree}")
+    if tree.returncode:
+        raise ValueError("cannot resolve HEAD tree")
+    try:
+        current = read_floor((ROOT / FLOOR).read_text())
+    except FileNotFoundError:
+        current = None
+
+    approval = git(
+        "config", "--local", "--no-includes", "--null", "--get-all", ROOT_FLOOR
+    )
+    if approval.returncode == 0:
+        values = approval.stdout.split("\0")
+        if len(values) != 2 or values[-1]:
+            raise ValueError(f"expected a single root approval {ROOT_FLOOR}")
+        data = json.loads(values[0])
+        if (
+            data.keys() != {"tree", "floor"}
+            or current is None
+            or read_floor(json.dumps(data["floor"])) != current
+            or data["tree"] != tree.stdout.strip()
+            or read_committed_floor("HEAD") != current
+        ):
+            raise ValueError(
+                f"{ROOT_FLOOR} must match the HEAD tree and entire proposed {FLOOR}"
+            )
+        print(f"Using root-approved floor from {ROOT_FLOOR}")
+        return current, current
+    if approval.returncode != 1:
+        raise ValueError(f"cannot read root approval {ROOT_FLOOR}")
+
+    baseline = read_committed_floor(remote.stdout.strip())
+    if baseline is None:
+        baseline = read_committed_floor("HEAD")
+    if baseline is None:
+        raise ValueError("no committed gate floor")
+    return current if current is not None else baseline, baseline
+
+
+def check_report(runner, report, floors, declared=None):
+    current, baseline = floors
+    kind, count = RUNNERS[runner]
+    actual = count(report, declared) if kind == "go" else count(report)
+    errors = []
+    for unit, measured in actual.items():
+        branch = current[runner][unit]
+        committed = baseline[runner][unit]
+        floor = max(branch, committed)
+        print(
+            f"{runner} {unit}: ran {measured}, minimum {floor} (branch {branch}, baseline {committed})"
+        )
+        if branch < committed:
+            errors.append(f"{runner} {unit} floor lowered from {committed} to {branch}")
+        if measured < floor:
+            errors.append(f"{runner} {unit} below floor")
+    if errors:
+        raise ValueError(
+            ", ".join(errors) + f". Root can approve a floor change with {ROOT_FLOOR}."
+        )
+
+
+def run(runner, command):
+    kind, _ = RUNNERS[runner]
+    floors = read_floors()
+    declared = go_test_names() if kind == "go" else None
+    environment = os.environ.copy()
+    with tempfile.TemporaryDirectory(prefix="everyday-gate-report-") as tmp:
+        report = Path(tmp, "report")
+        if kind == "go":
+            with (
+                report.open("wb") as stream,
+                subprocess.Popen(
+                    command, stdout=subprocess.PIPE, env=environment
+                ) as child,
+            ):
+                for line in child.stdout:
+                    stream.write(line)
+                    sys.stdout.buffer.write(line)
+                    sys.stdout.buffer.flush()
+                status = child.wait()
+        else:
+            command = [arg.replace("@REPORT@", str(report)) for arg in command]
+            status = subprocess.run(command, env=environment, check=False).returncode
+        if status:
+            return status if status > 0 else 128 - status
+        if kind == "cargo":
+            report.write_text(json.dumps(cargo_inventory(environment, Path(tmp))))
+        check_report(runner, report, floors, declared)
+    return 0
+
+
+def main():
+    args = sys.argv[1:]
+    try:
+        if len(args) == 3 and args[0] == "--check":
+            _, runner, report = args
+            check_report(runner, Path(report), read_floors())
+            return 0
+        if len(args) >= 3 and args[1] == "--":
+            return run(args[0], args[2:])
+        raise ValueError(
+            "usage: check-everyday-gate-report RUNNER -- COMMAND [ARG ...]"
+        )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        ET.ParseError,
+    ) as error:
+        print(f"everyday gate report: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

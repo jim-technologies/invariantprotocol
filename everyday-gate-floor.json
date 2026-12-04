@@ -1,0 +1,18 @@
+{
+  "go-coverage": {
+    "packages": 11
+  },
+  "go-race": {
+    "packages": 11
+  },
+  "pytest": {
+    "files": 22
+  },
+  "cargo-coverage": {
+    "binaries": 14,
+    "tests": 96
+  },
+  "vitest": {
+    "files": 8
+  }
+}

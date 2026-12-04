@@ -1,0 +1,1337 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Exercise the actual guard and dry-run Makefile in an isolated fixture.
+fixture=$(mktemp -d "${TMPDIR:-/tmp}/check-everyday-gate.XXXXXX")
+trap 'rm -rf "$fixture"' EXIT
+for path in everyday-gate-floor.json scripts/check-everyday-gate-report typescript/vitest.config.ts python/pyproject.toml GNUmakefile Makefile .flox/env.json package.json package-lock.json scripts/check-everyday-gate scripts/coverage_go.sh scripts/everyday-gate.sha256 .github/workflows/ci.yml .flox/env/manifest.toml .flox/env/manifest.lock go.mod; do
+  mkdir -p "$fixture/$(dirname "$path")"
+  cp -R "$path" "$fixture/$path"
+done
+cd "$fixture"
+
+cat >scripts/release.sh <<'STUB'
+#!/bin/sh
+touch publisher-ran
+exit 1
+STUB
+chmod +x scripts/release.sh
+
+failures=0
+check() {
+  local expected=$1 label=$2 output status=0 actual=pass
+  local diagnostic=${expected#*:}
+  if [[ "$diagnostic" != "$expected" ]]; then
+    expected=${expected%%:*}
+  else
+    diagnostic=''
+  fi
+  shift 2
+  output=$(scripts/check-everyday-gate "$@" 2>&1) || status=$?
+  if [[ -e publisher-ran ]]; then
+    printf 'FAIL %s: dry run executed the publisher\n' "$label" >&2
+    failures=$((failures + 1))
+    rm publisher-ran
+  fi
+  case $status in
+    0) actual=pass ;;
+    1) actual=fail ;;
+    *) actual="error $status" ;;
+  esac
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'FAIL %s: expected %s, got %s\n%s\n' "$label" "$expected" "$actual" "$output" >&2
+    failures=$((failures + 1))
+  elif [[ -n "$diagnostic" && "$output" != *"$diagnostic"* ]]; then
+    printf 'FAIL %s: expected diagnostic %s\n%s\n' "$label" "$diagnostic" "$output" >&2
+    failures=$((failures + 1))
+  else
+    printf 'PASS %s (%s)\n' "$label" "$actual"
+  fi
+}
+
+mutate() {
+  local expected=$1 label=$2 file=$3 before=$4 after=$5 original changed
+  shift 5
+  # Preserve the trailing newline while substituting the first literal match.
+  original=$(
+    cat "$file"
+    printf '.'
+  )
+  if [[ "$original" != *"$before"* || "$before" == "$after" ]]; then
+    printf 'Fixture did not change %s: %s\n' "$file" "$label" >&2
+    exit 1
+  fi
+  changed=${original/"$before"/"$after"}
+  printf '%s' "${changed%.}" >"$file"
+  local repin=0
+  if [[ "$expected" == repin-* ]]; then
+    repin=1
+    expected=${expected#repin-}
+  elif [[ "$expected" == pass && -f scripts/everyday-gate.sha256 ]]; then
+    repin=1
+  fi
+  if ((repin)); then
+    cp scripts/everyday-gate.sha256 saved-pins
+    "$1" --no-print-directory pin-everyday-gate
+    check "$expected" "$label" "$@"
+    mv saved-pins scripts/everyday-gate.sha256
+  else
+    check "$expected" "$label" "$@"
+  fi
+  printf '%s' "${original%.}" >"$file"
+}
+
+check pass 'baseline' "$@"
+
+cp typescript/vitest.config.ts saved-r12-config
+printf '\n// Vitest configuration canary\n' >>typescript/vitest.config.ts
+check 'fail:typescript/vitest.config.ts (bytes) changed.' 'R12 pins Vitest config bytes' "$@"
+mv saved-r12-config typescript/vitest.config.ts
+printf '[]\n' >vitest.workspace.json
+check 'fail:vitest.workspace.json (bytes) changed.' 'R12 detects new Vitest workspace' "$@"
+rm vitest.workspace.json
+
+printf 'export default {}\n' >typescript/vite.config.mts
+check 'fail:typescript/vite.config.mts (bytes) changed.' 'R12 detects additional Vite fallback config' "$@"
+rm typescript/vite.config.mts
+
+cp go.mod saved-r12-config
+printf '\nignore ./go/cmd\n' >>go.mod
+check 'fail:Remove ignore directive from go.mod.' 'R12 refuses Go ignore directives' "$@"
+mv saved-r12-config go.mod
+for config in python/{pytest.ini,tox.ini,setup.cfg,.coveragerc}; do
+  touch "$config"
+  check "fail:Remove unsupported gate configuration $config." "R12 refuses $config" "$@"
+  rm "$config"
+done
+mutate 'fail:python/pyproject.toml (pytest and coverage tables) changed.' \
+  'R12 pins the Python coverage threshold' python/pyproject.toml 'fail_under = 80' 'fail_under = 0' "$@"
+
+mkdir -p "$(dirname python/uv.toml)"
+touch python/uv.toml
+check 'fail:Remove unsupported gate configuration python/uv.toml.' 'R12 refuses a regular alternate config' "$@"
+rm python/uv.toml
+ln -s missing-config python/uv.toml
+check 'fail:Remove unsupported gate configuration python/uv.toml.' 'R12 refuses a dangling alternate config symlink' "$@"
+rm python/uv.toml
+
+mkdir -p "$(dirname go/cmd/invariant-schema/go.mod)"
+mv go.mod go/cmd/invariant-schema/go.mod
+check 'fail:go.mod (paths) changed.' 'R12 detects a relocated Go module with unchanged count' "$@"
+mv go/cmd/invariant-schema/go.mod go.mod
+
+cp package.json saved-gate-config
+sed -i 's/"lint": "biome lint typescript"/"lint": "true"/' package.json
+check 'fail:package.json (bytes) changed.' 'R11 pins package.json byte for byte' "$@"
+mv saved-gate-config package.json
+
+for config in {.npmrc,.yarnrc,.yarnrc.yml,.pnpmfile.cjs,.pnpmfile.mjs} \
+  pnpm-workspace.yaml \
+  go.work \
+  {.,python}/uv.toml \
+  {.,rust}/.cargo/{config,config.toml} \
+  nested/.npmrc; do
+  mkdir -p "$(dirname "$config")"
+  if [[ "$config" == *.npmrc ]]; then
+    printf '%s\n' 'script-shell=/bin/true' >"$config"
+  else
+    ln -s "$(pwd)/GNUmakefile" "$config"
+  fi
+  check "fail:Remove unsupported gate configuration ${config#./}." "R11 refuses $config" "$@"
+  rm "$config"
+done
+
+mkdir -p go/cmd/invariant-schema
+printf '%s\n' 'module canary' >go/cmd/invariant-schema/go.mod
+check 'fail:go.mod (paths) changed.' 'R11 refuses a new nested Go module' "$@"
+rm go/cmd/invariant-schema/go.mod
+mv ./go.mod saved-go-mod
+check 'fail:go.mod (paths) changed.' 'R11 requires the existing Go module path' "$@"
+mv saved-go-mod ./go.mod
+
+mutate fail 'everyday race uses -count=1' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' "$@"
+mutate fail 'everyday coverage hardcodes -count=1' scripts/coverage_go.sh \
+  'go test -json "$@"' \
+  'go test -json -count=1 "$@"' "$@"
+mutate fail 'everyday uses the space form' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count 1 -race ./...' "$@"
+mutate fail 'everyday sets GOFLAGS=-count=1' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...' \
+  '	GOFLAGS=-count=1 scripts/check-everyday-gate-report go-race -- go test -json -race ./...' "$@"
+mutate fail 'validate prerequisite runs uncached' Makefile \
+  'validate: ## Run the everyday gate.' \
+  'validate: race-go ## Run the everyday gate.' "$@"
+mutate fail 'everyday installs WebKit' Makefile \
+  $'race-go-cached\n' \
+  $'race-go-cached\n\tpnpm exec playwright install chromium webkit\n' "$@"
+mutate fail 'full race loses -count=1' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...' "$@"
+mutate fail 'full coverage loses -count=1' Makefile \
+  'scripts/coverage_go.sh -count=1' \
+  scripts/coverage_go.sh "$@"
+mutate fail 'coverage helper drops forwarded flags' scripts/coverage_go.sh \
+  'go test -json "$@"' \
+  'go test' "$@"
+mutate pass 'full-only adds verbosity' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race -v ./...' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate fail 'release drops full validation' Makefile \
+  '	$(MAKE) validate-full' \
+  '	@true' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate fail 'release uses everyday validation' Makefile \
+  '	$(MAKE) validate-full' \
+  '	$(MAKE) validate-everyday' "$@"
+mutate fail 'CI uses everyday validation' .github/workflows/ci.yml \
+  'run: flox activate -- make validate-full' \
+  'run: flox activate -- make validate' "$@"
+
+# shellcheck disable=SC2016 # Match literal Makefile or workflow syntax.
+mutate fail 'release publishes before full validation' Makefile \
+  'release: ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	$(MAKE) validate-full
+	scripts/release.sh' \
+  'release:
+	scripts/release.sh
+	$(MAKE) validate-full' "$@"
+mutate fail 'CI adds an everyday gate step' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make validate-full
+      - run: flox activate -- make validate-everyday' "$@"
+mutate fail 'CI ignores failed validation' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        continue-on-error: true
+        run: flox activate -- make validate-full' "$@"
+mutate fail 'CI skips validation conditionally' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make validate-full
+        if: false' "$@"
+mutate fail 'everyday quotes the uncached GOFLAGS' Makefile \
+  'GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race' \
+  'GOFLAGS="-count=1" scripts/check-everyday-gate-report go-race -- go test -json -race' "$@"
+mutate pass 'full accepts a positive count of ten' Makefile \
+  'go test -json -count=1 -race' \
+  'go test -json -count=10 -race' "$@"
+# shellcheck disable=SC2016 # Match literal Makefile or workflow syntax.
+mutate fail 'coverage helper shifts away the count flag' scripts/coverage_go.sh \
+  'go test -json "$@"' \
+  'shift; go test -json "$@"' "$@"
+mutate pass 'coverage helper accepts a positive count of ten' Makefile \
+  'scripts/coverage_go.sh -count=1' \
+  'scripts/coverage_go.sh -count=10' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make or shell syntax.
+mutate fail 'recursive dry run must never invoke publisher' Makefile \
+  '	scripts/release.sh' \
+  '	$(MAKE) validate-full && scripts/release.sh' "$@"
+mutate fail 'release must not push before validation' Makefile \
+  '	scripts/release.sh' \
+  '	git push origin HEAD:refs/tags/v0.0.0-probe
+	scripts/release.sh' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate fail 'release rejects ignored recursive errors' Makefile \
+  '	scripts/release.sh' \
+  '	-$(MAKE) validate-full
+	scripts/release.sh' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate fail 'release rejects make ignore-errors option' Makefile \
+  '	scripts/release.sh' \
+  '	$(MAKE) --ignore-errors validate-full
+	scripts/release.sh' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate fail 'release rejects a recursive fallback' Makefile \
+  '	scripts/release.sh' \
+  '	$(MAKE) validate-full || true
+	scripts/release.sh' "$@"
+mutate fail 'Make cannot ignore every error' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.IGNORE:
+.DEFAULT_GOAL := help' "$@"
+mutate fail 'Make cannot change flags or detect dry runs' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'MAKEFLAGS += -i
+.DEFAULT_GOAL := help' "$@"
+mutate fail 'Make cannot combine recipes in one shell' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.ONESHELL:
+.DEFAULT_GOAL := help' "$@"
+mutate 'fail:Full validation must run check-everyday-gate.' 'full gate requires the guard' Makefile \
+  'validate-full: check-everyday-gate' \
+  'validate-full:' "$@"
+mutate fail 'CI custom shell requires a visible pin change' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        shell: true {0}
+        run: flox activate -- make validate-full' "$@"
+mutate pass 'renamed CI job passes with refreshed pins' .github/workflows/ci.yml \
+  '  validate:' \
+  '  gate_2:' "$@"
+mutate fail 'full Go test cannot filter tests' Makefile \
+  'go test -json -count=1 -race ./...' \
+  'go test -json -count=1 -race -run=Nothing ./...' "$@"
+mutate fail 'full Go test cannot narrow packages' Makefile \
+  'go test -json -count=1 -race ./...' \
+  'go test -json -count=1 -race ./internal/...' "$@"
+mutate fail 'everyday rejects namespaced hex count' Makefile \
+  'go test -json -race ./...' \
+  'go test -json --test.count=+0x1 -race ./...' "$@"
+mutate fail 'GOFLAGS export cannot narrow tests' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'export GOFLAGS := -mod=readonly -short
+.DEFAULT_GOAL := help' "$@"
+mutate pass 'release prerequisites can reorder shared checks' Makefile \
+  'release: ##' \
+  'release: public-surface ##' "$@"
+
+mutate 'fail:error-ignoring or forced recipe prefix' 'X1 full line failure ignored with a spaced prefix (@ @ -)' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	@ @ -GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' "$@"
+mutate 'fail:error-ignoring or forced recipe prefix' 'X2 release prerequisite forces the publisher under -n (@ @ +pub)' Makefile \
+  '
+release:' \
+  '
+prepub:
+	@ @ +scripts/release.sh
+release: prepub' "$@"
+mutate 'fail:Makefile (validate-full) changed.' 'X3 full line masked with || echo flaky' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./... || echo flaky' "$@"
+mutate 'fail:Release must complete full validation before its one publisher.' 'X5 release prerequisite runs the publisher through bash before validation' Makefile \
+  '
+release:' \
+  '
+prepub:
+	bash scripts/release.sh --early
+release: prepub' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:recursive Make must be a standalone gate command' 'L1 unrelated target uses $(MAKE) build' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+
+scratch-docs:
+	$(MAKE) build
+' "$@"
+mutate 'fail:error-ignoring or forced recipe prefix' 'L2 unrelated clean target uses -rm -f' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+
+scratch-clean:
+	-rm -f scratch.tmp
+' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:Make must not execute functions with side effects during planning' 'L3 a variable uses $(shell git rev-parse)' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+
+SCRATCH_REV := $(shell git rev-parse --short HEAD)
+' "$@"
+mutate 'fail' 'X4 validate-static drops lint' Makefile \
+  'fmt-check lint typecheck' \
+  'fmt-check typecheck' "$@"
+mutate 'fail' 'X4 validate-full drops verify-generate' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate' \
+  'validate-full: check-everyday-gate validate-static' "$@"
+mutate 'fail' 'X7 full go test adds -n (print only)' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -n -race ./...' "$@"
+mutate 'fail' 'X7 full go test adds -exec=true' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -exec=true -race ./...' "$@"
+mutate 'fail' 'X7 full go test adds -c -o=/dev/null (compile only)' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -c -o=/dev/null -race ./...' "$@"
+mutate 'fail:GOFLAGS may only set -mod' 'X6 export GOFLAGS ::= -mod=readonly -short' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'export GOFLAGS ::= -mod=readonly -short
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:GOFLAGS may only set -mod' 'X6b validate-full: export GOFLAGS:=-mod=readonly -run=^$ (target-specific)' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+
+validate-full: export GOFLAGS := -mod=readonly -run=^$$
+' "$@"
+mutate 'repin-fail:CI must propagate validation failures.' 'X9 CI gate step gains continue-on-error, then re-pinned' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        continue-on-error: true
+        run: flox activate -- make validate-full' "$@"
+mutate 'repin-fail:CI must run make validate-full' 'X9 CI gate step runs make help instead, then re-pinned' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'X14 release needs validate-full only in dry runs (MFLAGS)' Makefile \
+  'release: ##' \
+  'release: $(if $(findstring n,$(MFLAGS)),validate-full) ##' "$@"
+mutate 'fail:error-ignoring or forced recipe prefix' 'S5 plain error-ignoring prefix on full validation' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	-GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:recursive Make must be a standalone gate command' 'S5 chained recursive Make in a release prerequisite' Makefile \
+  '
+release:' \
+  '
+prepub:
+	$(MAKE) validate-full && scripts/release.sh
+release: prepub' "$@"
+mutate 'fail:Validation must propagate failures.' 'S5 masking on full validation' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./... || true' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:release prerequisites must be literal' 'S2 release prerequisites cannot use a Make expansion' Makefile \
+  'release: ##' \
+  'LITERAL_PREREQ := validate-full
+release: $(LITERAL_PREREQ)' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MFLAGS references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MFLAGS)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKELEVEL references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKELEVEL)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKECMDGOALS references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKECMDGOALS)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKE_RESTARTS references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKE_RESTARTS)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKE_TERMOUT references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKE_TERMOUT)
+.DEFAULT_GOAL := help' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'S2 refuses MAKE_TERMERR references outside release' Makefile \
+  '.DEFAULT_GOAL := help' \
+  'PLAN_STATE := $(MAKE_TERMERR)
+.DEFAULT_GOAL := help' "$@"
+mutate 'fail:unexpected Make shell override' 'S3 refuses immediate SHELL assignment' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+SHELL ::= bash' "$@"
+mutate 'fail:unsafe Make assignment' 'S3 refuses immediate MAKE assignment' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+MAKE ::= make' "$@"
+mutate 'fail:Release must complete full validation before its one publisher.' 'R4-B2 publisher alias ./scripts/release.sh' Makefile \
+  '
+release:' \
+  '
+prepub:
+	./scripts/release.sh
+release: prepub' "$@"
+# shellcheck disable=SC2016 # Match literal Make, shell or workflow syntax.
+mutate 'fail:Release must complete full validation before its one publisher.' 'R4-B2 publisher alias bash "$(CURDIR)/scripts/release.sh"' Makefile \
+  '
+release:' \
+  '
+prepub:
+	bash "$(CURDIR)/scripts/release.sh"
+release: prepub' "$@"
+mutate 'fail:Makefile (release) changed.' 'S1 release-only plan changes require a re-pin' Makefile \
+  '
+release:' \
+  '
+prepub:
+	: release precondition
+release: prepub' "$@"
+mutate 'fail:scripts/coverage_go.sh changed.' 'S1 coverage helper contents are pinned' scripts/coverage_go.sh \
+  '#!/usr/bin/env bash' \
+  '#!/usr/bin/env bash
+# Review coverage helper changes.' "$@"
+
+# Round 6 regressions. Every recipe runs in the isolated fixture above.
+mkdir node_modules
+touch node_modules/.package-lock.json
+check pass 'B1 installed dependencies keep the existing plan pins' "$@"
+rm -r node_modules
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:recipe must not start with a Make expansion' 'B2 expanded prefix cannot ignore a full-test error' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	$(empty)-GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:recipe must not start with a Make expansion' 'B2 release prerequisite cannot force a recipe during planning' Makefile \
+  '
+release:' \
+  '
+probe-prefix:
+	$(empty)+touch publisher-ran
+
+release: probe-prefix' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:recipe must not start with a Make expansion' 'B2 full prerequisite cannot force a recipe during planning' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: check-everyday-gate probe-prefix validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
+probe-prefix:
+	$(empty)+touch publisher-ran' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:multi-line define is not allowed' 'B2 multi-line variable cannot inject a recipe prefix' Makefile \
+  '	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...' \
+  '	@echo $(probe)
+	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...
+
+private define probe
+normal
++touch publisher-ran
+endef' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:release prerequisites must be literal' 'S2 indented release rule is checked' Makefile \
+  'release: ##' \
+  ' release: $(empty) ##' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:release rules must not contain Make conditionals' 'B3 release recipe must be unconditional' Makefile \
+  '	$(MAKE) validate-full' \
+  'ifeq (enabled,enabled)
+	$(MAKE) validate-full
+endif' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:release prerequisites must be literal' 'B3 grouped release targets require literal prerequisites' Makefile \
+  'release: ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	$(MAKE) validate-full
+	scripts/release.sh' \
+  'release: ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	$(MAKE) validate-full
+	scripts/release.sh
+
+release-deps release: $(if $(filter command line,$(origin MAKE_COMMAND)),validate-full)' "$@"
+mutate 'repin-fail:CI must propagate validation failures.' 'S1 re-pinned CI refuses quoted continue-on-error' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        "continue-on-error": true
+        run: flox activate -- make validate-full' "$@"
+mutate 'repin-fail:CI must propagate validation failures.' 'S1 re-pinned CI refuses explicit YAML keys' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        ? continue-on-error
+        : true
+        run: flox activate -- make validate-full' "$@"
+mutate 'repin-fail:CI must propagate validation failures.' 'S1 re-pinned CI refuses even an unrelated explicit key' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        ? name
+        : Fixture
+        run: flox activate -- make validate-full' "$@"
+mutate 'repin-fail:CI must propagate validation failures.' 'S1 re-pinned CI refuses escaped YAML keys' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        "continue-on-err\u006fr": true
+        run: flox activate -- make validate-full' "$@"
+mutate 'repin-fail:CI must propagate validation failures.' 'S1 re-pinned CI refuses continue-on-error on a job' .github/workflows/ci.yml \
+  '    runs-on: ubuntu-24.04' \
+  '    runs-on: ubuntu-24.04
+    continue-on-error: true' "$@"
+# shellcheck disable=SC2016 # Match literal GitHub Actions syntax.
+mutate 'repin-fail:CI must propagate validation failures.' 'S1 re-pinned CI refuses an expression-valued failure-masking key' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        continue-on-error: ${{ matrix.fixture }}
+        run: flox activate -- make validate-full' "$@"
+mutate 'repin-fail:CI must propagate validation failures.' 'S1 re-pinned CI refuses a failure-masking step key' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make validate-full
+      - continue-on-error: true
+        run: echo fixture' "$@"
+mutate 'repin-fail:CI must run make validate-full' 'S1 re-pinned CI refuses a continuation of the full gate command' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make validate-full
+          || true' "$@"
+mutate 'repin-fail:CI must run make validate-full' 'S2 re-pinned CI requires the full gate at the end of the run line' .github/workflows/ci.yml \
+  '        run: flox activate -- make validate-full' \
+  '        run: flox activate -- make validate-full || true' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:release must run full validation before its publisher' 'B3 prerequisites alone cannot replace the validation recipe' Makefile \
+  'release: ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	$(MAKE) validate-full' \
+  'release: validate-full' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:release rules must not contain Make conditionals' 'B3 release rule cannot be enclosed in a conditional' Makefile \
+  'release: ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	$(MAKE) validate-full
+	scripts/release.sh' \
+  'ifeq (enabled,enabled)
+release: ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	$(MAKE) validate-full
+	scripts/release.sh
+
+probe-empty:
+endif' "$@"
+
+# Round 7 regressions for invocation-dependent full validation.
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses origin' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: $(if $(filter command line,$(origin MAKE_COMMAND)),check-everyday-gate validate-static verify-generate coverage race-go) ## Run the gate with an uncached Go race suite.' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses MAKEOVERRIDES' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: $(if $(MAKEOVERRIDES),check-everyday-gate validate-static verify-generate coverage race-go) ## Run the gate with an uncached Go race suite.' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses conditional origin' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'ifeq ($(origin MAKE_COMMAND),command line)
+validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
+else
+validate-full:
+endif' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses computed variable name' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: $(if $(findstring n,$(firstword -$(MAKE$(e)FLAGS))),check-everyday-gate validate-static verify-generate coverage race-go) ## Run the gate with an uncached Go race suite.' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses flavor' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+probe-state := $(flavor MAKE_COMMAND)' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses .VARIABLES' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+probe-state := $(.VARIABLES)' "$@"
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R7 B1 refuses command-variables' Makefile \
+  '.DEFAULT_GOAL := help' \
+  '.DEFAULT_GOAL := help
+probe-state := $(-*-command-variables-*-)' "$@"
+
+append_make_probe() {
+  local expected=$1 label=$2 line=$3
+  shift 3
+  cp Makefile saved-makefile
+  printf '\n%s\n' "$line" >>Makefile
+  check "$expected" "$label" "$@"
+  mv saved-makefile Makefile
+}
+
+mutate 'fail:unsafe Make assignment' 'R8 P1 refuses target-specific MAKE_COMMAND before release' Makefile \
+  'release: ##' \
+  'release: MAKE_COMMAND := true
+release: ##' "$@"
+
+append_make_probe 'fail:unsafe Make assignment' 'R8 P1b refuses target-specific MAKE_COMMAND after release' \
+  'release: MAKE_COMMAND := true' "$@"
+
+append_make_probe 'fail:unsafe Make assignment' 'R8 refuses target-specific MAKE without whitespace' \
+  'release:MAKE:=true' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Makefile (bytes) changed.' 'R8 P2 pins a plan-preserving computed value lookup' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  'validate-full: $(if $(findstring n,$(firstword -$(value MAKE$()FLAGS))),check-everyday-gate validate-static verify-generate coverage race-go) ## Run the gate with an uncached Go race suite.' "$@"
+
+append_make_probe 'fail:unexpected Make shell override' 'R8 P3 refuses target-specific SHELL without whitespace' \
+  'validate-full:SHELL:=true' "$@"
+
+append_make_probe 'fail:unexpected Make shell override' 'R8 P3b refuses target-specific .SHELLFLAGS without whitespace' \
+  'validate-full:.SHELLFLAGS:=-c exit' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:Make must not inspect how it was invoked or compute variable names' 'R8 P4 even comment backslashes do not hide origin' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  '# Full gate \\
+ifeq ($(origin MAKE_COMMAND),command line)
+validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
+# Real runs \\
+else
+# \\
+validate-full:
+# \\
+endif' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+mutate 'fail:unsafe Make directive or special Make variable' 'R8 P4b even comment backslashes do not hide MAKEFLAGS' Makefile \
+  'validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.' \
+  '# Full gate \\
+ifneq ($(findstring n,$(firstword -$(MAKEFLAGS))),)
+validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
+# Real runs \\
+else
+# \\
+validate-full:
+# \\
+endif' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:Make must not execute functions with side effects during planning' 'R8 P6a refuses indirect shell expansion' \
+  'GATE_NOTE := $(call shell,scripts/release.sh)' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:Make must not execute functions with side effects during planning' 'R8 P6b refuses triple-dollar shell expansion' \
+  'GATE_NOTE := $$$(shell scripts/release.sh)' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:unsafe Make directive or special Make variable' 'R8 P6c refuses secondary expansion' \
+  '.SECONDEXPANSION:
+validate-full: $$(shell scripts/release.sh)' "$@"
+
+touch race-go
+mutate 'fail:Makefile (bytes) changed.' 'R8 P5 pins a phony target shadowed by a file' Makefile \
+  ' test-go race-go test-python ' \
+  ' test-go test-python ' "$@"
+rm race-go
+
+cp GNUmakefile saved-gnu-makefile
+rm GNUmakefile
+check 'fail:GNUmakefile must contain exactly' 'R10 requires GNUmakefile' "$@"
+cp saved-gnu-makefile GNUmakefile
+
+"$1" --no-print-directory -n validate-full >baseline-plan
+printf '%s\n' 'validate-full: ; @echo EMPTY-FULL' >makefile
+if "$1" --no-print-directory -n validate-full >hostile-plan 2>&1 &&
+  cmp -s baseline-plan hostile-plan &&
+  grep -Fq 'scripts/check-everyday-gate ' hostile-plan; then
+  printf '%s\n' 'PASS R10 GNU Make ignores hostile lowercase makefile'
+else
+  printf '%s\n' 'FAIL R10 GNU Make selected the hostile lowercase makefile' >&2
+  failures=$((failures + 1))
+fi
+check 'fail:Remove lowercase makefile' 'R10 refuses lowercase makefile' "$@"
+rm makefile baseline-plan hostile-plan
+
+printf '%s\n' 'include Makefile' 'check-everyday-gate: SHELL := true' >GNUmakefile
+check 'fail:GNUmakefile must contain exactly' 'R10 refuses GNUmakefile shell override' "$@"
+rm GNUmakefile
+
+ln -s saved-gnu-makefile GNUmakefile
+check 'fail:GNUmakefile must contain exactly' 'R12 refuses a non-dangling GNUmakefile symlink' "$@"
+mv saved-gnu-makefile GNUmakefile
+
+cp .flox/env.json saved-env-json
+printf '\n' >>.flox/env.json
+check 'fail:.flox/env.json (bytes) changed.' 'R10 pins Flox environment metadata' "$@"
+mv saved-env-json .flox/env.json
+
+mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses Flox MAKEFLAGS' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+MAKEFLAGS = "n"' "$@"
+
+mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses Flox MAKEFILES' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+MAKEFILES = "n"' "$@"
+
+mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses a quoted Flox key' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+"MAKEFLAGS" = "n"' "$@"
+
+mutate 'fail:Flox must not set MAKEFLAGS or MAKEFILES' 'R8 refuses an escaped Flox key' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+"MAKE\u0046LAGS" = "n"' "$@"
+
+mutate 'fail:.flox/env/manifest.toml (bytes) changed.' 'R8 pins a Flox comment edit' .flox/env/manifest.toml \
+  '[vars]' \
+  '[vars]
+# Reviewed vars' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:Make must not inspect how it was invoked or compute variable names' 'R8 MR1 covers brace-form origin' \
+  'GATE_NOTE := ${origin MAKE_COMMAND}' "$@"
+
+# shellcheck disable=SC2016 # Match literal Make syntax.
+append_make_probe 'fail:Make must not inspect how it was invoked or compute variable names' 'R8 MR2 covers an entirely computed name' \
+  'GATE_NOTE := $($(v))' "$@"
+
+cp Makefile saved-makefile
+sed '0,/^$/{s/^$/\r/;}' saved-makefile >Makefile
+check 'fail:Makefile (bytes) changed.' 'R8 pins raw CRLF bytes' "$@"
+mv saved-makefile Makefile
+
+append_make_probe 'fail:Makefile (bytes) changed.' 'R8 pins a Makefile comment edit' \
+  '# Reviewed Makefile' "$@"
+
+real_make=$1
+export real_make
+cat >make-probe <<'STUB'
+#!/usr/bin/env bash
+if [[ -v MAKE_COMMAND ]]; then
+  echo "Unexpected MAKE_COMMAND in environment" >&2
+  exit 1
+fi
+for argument; do
+  if [[ "$argument" == MAKE_COMMAND=* ]]; then
+    echo "Unexpected MAKE_COMMAND override" >&2
+    exit 1
+  fi
+done
+exec "$real_make" "$@"
+STUB
+chmod +x make-probe
+check pass 'R8 plans without overriding MAKE_COMMAND' ./make-probe "${@:2}"
+MAKE_COMMAND=true check pass 'R8 clears inherited MAKE_COMMAND' ./make-probe "${@:2}"
+
+# Check the remake rules by name, before any Make invocation.
+mutate 'fail:Makefile must declare .SUFFIXES:' 'R9 requires an empty suffix list' Makefile \
+  $'.SUFFIXES:\n' '' "$@"
+mutate 'fail:Makefile must declare Makefile: ;' 'R9 requires an explicit Makefile rule' Makefile \
+  $'Makefile: ;\n' '' "$@"
+
+# A newer neighboring source must never replace the Makefile, even under -n.
+cp Makefile saved-makefile
+touch -t 200001010000 Makefile
+printf '%s\n' '# inert source fixture' >Makefile.sh
+check 'fail:Remove Makefile.sh' 'R9 refuses a neighboring Makefile source' "$@"
+if cmp -s saved-makefile Makefile; then
+  printf '%s\n' 'PASS R9 guard preserves Makefile bytes'
+else
+  printf '%s\n' 'FAIL R9 guard replaced Makefile' >&2
+  failures=$((failures + 1))
+  cp saved-makefile Makefile
+fi
+if "$1" --no-print-directory -n validate-full >remake-plan 2>&1 &&
+  cmp -s saved-makefile Makefile &&
+  grep -Fq 'scripts/check-everyday-gate ' remake-plan; then
+  printf '%s\n' 'PASS R9 GNU Make dry run preserves Makefile and plans validation'
+else
+  printf '%s\n' 'FAIL R9 GNU Make dry run replaced Makefile or dropped validation' >&2
+  cat remake-plan >&2
+  failures=$((failures + 1))
+  cp saved-makefile Makefile
+fi
+rm Makefile.sh saved-makefile remake-plan
+
+cp scripts/everyday-gate.sha256 saved-pins
+printf '%s  %s\n' "$(printf '%064d' 0)" 'Makefile (bytes)' >>scripts/everyday-gate.sha256
+check 'fail:does not match the complete pin list' 'R9 rejects an extra pin record' "$@"
+mv saved-pins scripts/everyday-gate.sha256
+
+cp .flox/env/manifest.lock saved-lock
+for key in MAKEFLAGS MAKEFILES GNUMAKEFLAGS; do
+  printf '{"manifest":{"vars":{"%s":""}},"packages":[]}\n' "$key" >.flox/env/manifest.lock
+  check 'fail:.flox/env/manifest.lock: Flox must not set MAKEFLAGS or MAKEFILES' "R9 rejects lock manifest $key" "$@"
+done
+printf '%s\n' '{"manifest":{"hook":{"on-activate":"echo fixture\n  export MAKEFLAGS=-i"}},"packages":[]}' >.flox/env/manifest.lock
+check 'fail:or introduce hook exports' 'R10 refuses lock hook export' "$@"
+printf '%s\n' '{"manifest":{"vars":{}},"packages":[]}' >.flox/env/manifest.lock
+check pass 'R9 accepts changed lock bytes with safe vars' "$@"
+mv saved-lock .flox/env/manifest.lock
+
+# Record a baseline without depending on the caller's remotes or Git identity.
+git init -q --template= -b main
+git add -f scripts/everyday-gate.sha256
+git -c user.name='Gate test' -c user.email=gate-test@example.invalid \
+  -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm 'Record baseline pins'
+git update-ref refs/remotes/origin/main HEAD
+git switch -qc reviewed-change
+if clean_output=$(scripts/check-everyday-gate "$@" 2>&1) &&
+  [[ "$clean_output" != *'Re-pinned '* ]]; then
+  printf '%s\n' 'PASS R9 unchanged pins are quiet'
+else
+  printf 'FAIL R9 unchanged pins should be quiet\n%s\n' "$clean_output" >&2
+  failures=$((failures + 1))
+fi
+printf '\n# reviewed Makefile comment\n' >>Makefile
+"$1" --no-print-directory pin-everyday-gate
+git add -f scripts/everyday-gate.sha256
+git -c user.name='Gate test' -c user.email=gate-test@example.invalid \
+  -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm 'Refresh reviewed pins'
+if repin_output=$(scripts/check-everyday-gate "$@" 2>&1) &&
+  [[ "$repin_output" == 'Re-pinned Makefile' ]]; then
+  printf '%s\n' 'PASS R9 announces the changed Makefile pin'
+else
+  printf 'FAIL R9 expected exactly one changed Makefile pin notice\n%s\n' "$repin_output" >&2
+  failures=$((failures + 1))
+fi
+git update-ref -d refs/remotes/origin/main
+check 'pass:Re-pinned Makefile' 'R9 uses local main when origin/main is unavailable' "$@"
+
+printf '\n' >>.flox/env.json
+printf '\n# reviewed Flox manifest comment\n' >>.flox/env/manifest.toml
+"$1" --no-print-directory pin-everyday-gate
+repin_output=$(scripts/check-everyday-gate "$@" 2>&1) || repin_output=''
+if grep -Fxq 'Re-pinned .flox/env.json' <<<"$repin_output" &&
+  grep -Fxq 'Re-pinned .flox/env/manifest.toml' <<<"$repin_output"; then
+  printf '%s\n' 'PASS R10 announces both re-pinned Flox files'
+else
+  printf 'FAIL R10 expected both Flox re-pin notices\n%s\n' "$repin_output" >&2
+  failures=$((failures + 1))
+fi
+
+mutate 'fail:everyday-gate-floor.json (bytes) changed.' 'R13 pins the floor file' everyday-gate-floor.json \
+  '{' $'{\n' "$@"
+mutate 'fail:scripts/check-everyday-gate-report (bytes) changed.' 'R13 pins the report checker' scripts/check-everyday-gate-report \
+  'import json' $'import json\n# modified checker' "$@"
+
+# Synthetic reports exercise the post-run check without the configuration pins.
+python3 - <<'R13_REPORT_TEST' || failures=$((failures + 1))
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path.cwd()
+fixture = root / "report-fixture"
+fixture.mkdir()
+os.chdir(fixture)
+floor = Path("everyday-gate-floor.json")
+script = Path("scripts/check-everyday-gate-report")
+script.parent.mkdir()
+if (root / script).exists():
+    script.write_bytes((root / script).read_bytes())
+    script.chmod(0o755)
+report = Path("report")
+minimum = json.loads((root / floor).read_text())
+approval_key = "everydayGate.rootFloor"
+units = {
+    "go-wait": "go",
+    "go-race": "go",
+    "go-coverage": "go",
+    "vitest": "vitest",
+    "vitest-unit": "vitest",
+    "vitest-storybook": "vitest",
+    "pytest": "pytest",
+    "cargo": "cargo",
+    "cargo-coverage": "cargo",
+}
+
+
+def git(*args):
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Gate test",
+            "-c",
+            "user.email=gate-test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            *args,
+        ],
+        check=True,
+    )
+
+
+def approve(data):
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+    git("config", "--local", approval_key, json.dumps({"tree": tree, "floor": data}))
+
+
+def commit(data):
+    floor.write_text(json.dumps(data))
+    git("add", str(floor))
+    git("commit", "-qm", "Record synthetic floor")
+
+
+def counts(delta=0):
+    return {
+        runner: {unit: n + delta for unit, n in threshold.items()}
+        for runner, threshold in minimum.items()
+    }
+
+
+def report_text(runner, *, packages=3, files=3, binaries=3, tests=3):
+    match units[runner]:
+        case "go":
+            passed = [
+                json.dumps({"Action": "pass", "Package": f"example/p{i}", "Test": "TestPass"})
+                for i in range(packages)
+            ]
+            return "\n".join(
+                [*passed, '{"Action":"skip","Package":"example/no-tests"}']
+            )
+        case "vitest":
+            return json.dumps(
+                {
+                    "success": True,
+                    "testResults": [
+                        {
+                            "name": f"test-{i}.ts",
+                            "assertionResults": [{"status": "passed"}],
+                        }
+                        for i in range(files)
+                    ],
+                }
+            )
+        case "pytest":
+            cases = "".join(
+                f'<testcase file="tests/test_{i}.py" />' for i in range(files)
+            )
+            return f"<testsuites><testsuite>{cases}</testsuite></testsuites>"
+        case "cargo":
+            return json.dumps({
+                f"unit-{i}": [f"sample_{j}" for j in range(tests)] if i == 0 else []
+                for i in range(binaries)
+            })
+    raise AssertionError(runner)
+
+
+failures = 0
+
+
+def check(label, args, status, diagnostic):
+    global failures
+    if script.exists():
+        result = subprocess.run(
+            [str(script), *args],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+        actual, output = result.returncode, result.stdout
+    else:
+        actual, output = 127, f"{script} is absent"
+    if actual == status and diagnostic in output:
+        print(f"PASS R13 {label}")
+    else:
+        failures += 1
+        print(
+            f"FAIL R13 {label} (status {actual}, wanted {status} and {diagnostic!r})\n{output}"
+        )
+
+
+def probe(runner, label, text, status, diagnostic):
+    report.write_text(text)
+    check(f"{runner}: {label}", ["--check", runner, str(report)], status, diagnostic)
+
+
+# Use small floors so all fixtures exercise the runtime check in isolation.
+minimum = {
+    runner: {unit: 3 for unit in threshold} for runner, threshold in minimum.items()
+}
+Path("go.mod").write_text("module example\ngo 1.22\n")
+for index in range(4):
+    directory = Path(f"p{index}")
+    directory.mkdir()
+    (directory / "named_test.go").write_text(
+        f"package p{index}\nimport \"testing\"\nfunc TestPass(t *testing.T) {{}}\n"
+    )
+
+tool_bin = fixture / "tools"
+tool_bin.mkdir()
+cargo = tool_bin / "cargo"
+cargo.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+if sys.argv[1:3] == ["llvm-cov", "show-env"]:
+    print("export CARGO_LLVM_COV_TARGET_DIR=target")
+    raise SystemExit()
+for binary in sorted(pathlib.Path(".").glob("unit-*")):
+    print(json.dumps(dict(
+        reason="compiler-artifact", profile=dict(test=True), executable=str(binary.resolve()),
+        manifest_path=str(pathlib.Path("Cargo.toml").resolve()),
+    )))
+""")
+cargo.chmod(0o755)
+os.environ["PATH"] = f"{tool_bin}:{os.environ['PATH']}"
+for index in range(3):
+    binary = Path(f"unit-{index}")
+    binary.write_text(f"""#!{sys.executable}
+import sys
+if "--ignored" not in sys.argv and {index} == 0:
+    for test in range(3):
+        print("sample_%d: test" % test)
+if {index} == 0:
+    print("excluded: test")
+""")
+    binary.chmod(0o755)
+
+git("init", "-q", "--template=", "-b", "main")
+git("commit", "--allow-empty", "-qm", "Create pre-floor history")
+git("update-ref", "refs/remotes/origin/main", "HEAD")
+commit(minimum)
+for runner in minimum:
+    probe(runner, "HEAD fallback passes", report_text(runner), 0, "minimum 3")
+
+git("update-ref", "refs/remotes/origin/main", "HEAD")
+git("switch", "-qc", "proposed")
+for runner, kind in units.items():
+    if runner not in minimum:
+        continue
+    bad = ["--check", runner, str(report)]
+    report.unlink(missing_ok=True)
+    check(f"{runner}: missing report", bad, 1, "No such file")
+    probe(runner, "unparseable report", "broken report", 1, "everyday gate report:")
+    if kind == "go":
+        probe(
+            runner,
+            "Go package pass earns no credit without test pass",
+            report_text(runner).replace(', "Test": "TestPass"', ""),
+            1,
+            "ran 0",
+        )
+        probe(
+            runner, "skipped declared Go tests earn no credit",
+            report_text(runner).replace('"pass"', '"skip"'), 1, "ran 0",
+        )
+        probe(
+            runner, "undeclared Go tests earn no credit",
+            report_text(runner).replace("TestPass", "TestMissing"), 1, "ran 0",
+        )
+        probe(
+            runner,
+            "Go attr event earns no credit and parses",
+            '{"Action":"attr","Package":"example/p0","Test":"TestPass","Key":"a","Value":"b"}\n'
+            + report_text(runner),
+            0,
+            "ran 3",
+        )
+        probe(
+            runner,
+            "Go unknown event refused",
+            '{"Action":"unknown","Package":"example/p0"}\n' + report_text(runner),
+            1,
+            "unexpected Go action",
+        )
+        probe(
+            runner,
+            "B1 ignored package",
+            report_text(runner, packages=2),
+            1,
+            "packages below floor",
+        )
+    elif kind == "vitest":
+        probe(
+            runner,
+            "unsuccessful Vitest report refused",
+            report_text(runner).replace('"success": true', '"success": false'),
+            1,
+            "did not report success",
+        )
+        probe(
+            runner,
+            "B2 include nothing",
+            report_text(runner, files=0),
+            1,
+            "files below floor",
+        )
+        empty = '{"success":true,"testResults":[{"name":"one","assertionResults":[{"status":"skipped"}]}]}'
+        probe(runner, "skipped assertion earns no credit", empty, 1, "ran 0")
+    elif kind == "pytest":
+        probe(
+            runner,
+            "skipped pytest files earn no credit",
+            report_text(runner).replace(" />", "><skipped /></testcase>"),
+            1,
+            "ran 0",
+        )
+        probe(
+            runner,
+            "B3 pytest config narrows discovery",
+            report_text(runner, files=1).replace(
+                '<testcase file="tests/test_0.py" />',
+                '<testcase file="tests/test_0.py" />' * 3,
+            ),
+            1,
+            "files below floor",
+        )
+    elif kind == "cargo":
+        probe(runner, "Cargo inventory must be an object", "[]", 1, "expected Cargo test inventory")
+        probe(
+            runner,
+            "B3 disabled test target",
+            report_text(runner, binaries=2),
+            1,
+            "binaries below floor",
+        )
+        probe(
+            runner,
+            "ignored tests and doctests cannot meet binary test count",
+            report_text(runner, tests=2),
+            1,
+            "tests below floor",
+        )
+
+    # Drive the normal runner entry point with synthetic data, preserving the
+    # command's failure status and checking the completed report on success.
+    check(
+        f"{runner}: SIGKILL preserved",
+        [runner, "--", sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"],
+        137,
+        "",
+    )
+    if kind in {"go", "cargo"}:
+        command = [
+            sys.executable,
+            "-c",
+            "import sys; print(sys.argv[1])",
+            report_text(runner),
+        ]
+    else:
+        command = [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; import sys; Path(sys.argv[1]).write_text(sys.argv[2])",
+            "@REPORT@",
+            report_text(runner),
+        ]
+    check(
+        f"{runner}: runner report checked after exit",
+        [runner, "--", *command],
+        0,
+        "minimum 3",
+    )
+    if kind == "cargo":
+        Path("unit-2").unlink()
+        check(
+            f"{runner}: runtime text cannot add binaries",
+            [runner, "--", sys.executable, "-c", "print('test result: misleading console output')"],
+            1,
+            "binaries below floor",
+        )
+        # Restore the third inventory target for any subsequent case.
+        Path("unit-2").write_bytes(Path("unit-1").read_bytes())
+        Path("unit-2").chmod(0o755)
+    if kind in {"go", "cargo"}:
+        writer = "print(sys.argv[2])"
+        arguments = [report_text(runner)]
+    else:
+        writer = "Path(sys.argv[2]).write_text(sys.argv[3])"
+        arguments = ["@REPORT@", report_text(runner)]
+    check(
+        f"{runner}: floors are captured before the runner",
+        [runner, "--", sys.executable, "-c",
+         "import sys; from pathlib import Path; "
+         "Path('everyday-gate-floor.json').write_text(sys.argv[1]); " + writer,
+         json.dumps(counts(1)), *arguments],
+        0, "minimum 3",
+    )
+    floor.write_text(json.dumps(counts()))
+    check(
+        f"{runner}: runner exit preserved",
+        [runner, "--", sys.executable, "-c", "raise SystemExit(23)"],
+        23,
+        "",
+    )
+
+commit(counts(-1))
+for runner in minimum:
+    probe(
+        runner,
+        "committed lowered floor refused",
+        report_text(runner),
+        1,
+        "floor lowered",
+    )
+for runner in minimum:
+    reduced = report_text(runner, packages=2, files=2, binaries=2, tests=2)
+    probe(runner, "deleted test refused without approval", reduced, 1, approval_key)
+    # A branch recipe cannot authorize itself with Git's environment settings.
+    os.environ.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=approval_key, GIT_CONFIG_VALUE_0=json.dumps(counts(-1)))
+    probe(runner, "injected Git config cannot approve deletion", reduced, 1, "floor lowered")
+    for key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+        del os.environ[key]
+    approve(counts(-1))
+    probe(runner, "deleted test approved by root", reduced, 0, "minimum 2")
+    git("config", "--local", "--add", approval_key, "")
+    probe(runner, "additional approval value refused", reduced, 1, "single root approval")
+    git("config", "--local", "--unset-all", approval_key)
+    approve(counts(-1))
+    probe(
+        runner,
+        "approved floor still enforced",
+        report_text(runner, packages=1, files=1, binaries=1, tests=1),
+        1,
+        "below floor",
+    )
+    approve(counts())
+    probe(runner, "approval for different floor refused", reduced, 1, "must match")
+    git("config", "--local", "--unset-all", approval_key)
+
+# A historical floor can describe a different set of report runners.
+runner = next(iter(minimum))
+git("switch", "-q", "main")
+commit({**counts(), "retired-runner": {"files": 3}})
+git("update-ref", "refs/remotes/origin/main", "HEAD")
+git("switch", "-qc", "updated-runners")
+commit(counts())
+probe(runner, "changed runner list refused without approval", report_text(runner), 1, approval_key)
+approve(counts())
+probe(runner, "changed runner list approved by root", report_text(runner), 0, "minimum 3")
+git("config", "--local", "--unset-all", approval_key)
+git("switch", "-q", "proposed")
+git("update-ref", "refs/remotes/origin/main", "proposed^")
+
+commit(counts(1))
+for runner in minimum:
+    probe(runner, "raised floor applies", report_text(runner), 1, "below floor")
+    probe(
+        runner,
+        "raised floor passes",
+        report_text(runner, packages=4, files=4, binaries=4, tests=4),
+        0,
+        "minimum 4",
+    )
+
+# A same-named tag must never determine which floor was committed on main.
+commit(counts(-1))
+tag = Path(".git/refs/tags/origin/main")
+tag.parent.mkdir(parents=True)
+tag.write_text(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
+probe(runner, "ambiguous origin/main cannot lower floor", report_text(runner), 1, "floor lowered")
+tag.unlink()
+
+# Git environment overrides cannot redirect metadata lookup.
+os.environ["GIT_DIR"] = str(fixture / "does-not-exist")
+try:
+    probe(runner, "Git directory override ignored", report_text(runner), 1, "floor lowered")
+finally:
+    del os.environ["GIT_DIR"]
+
+# Approval for one tree must never authorize a different tree at the same floor.
+approve(counts(-1))
+Path("tree-change").touch()
+git("add", "tree-change")
+git("commit", "-qm", "Change tree without changing floor")
+probe(runner, "approval for another tree refused", report_text(runner), 1, "must match")
+git("config", "--local", "--unset-all", approval_key)
+
+# The old branch point lacks a floor, while the trusted main tip has one.
+git("switch", "-qc", "old-base", "main~2")
+commit(counts(-1))
+reduced = report_text(runner, packages=2, files=2, binaries=2, tests=2)
+probe(runner, "old base cannot choose its own floor", reduced, 1, "below floor")
+
+git("rm", "-q", str(floor))
+git("commit", "-qm", "Remove branch floor")
+probe(runner, "missing branch floor uses main", report_text(runner), 0, "minimum 3")
+git("switch", "-q", "proposed")
+
+# A shallow boundary after the trusted floor hides the real merge-base.
+shallow = Path(".git/shallow")
+shallow.write_text(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
+probe(runner, "shallow clone refused", report_text(runner), 1, "cannot resolve merge-base")
+shallow.unlink()
+
+# Simulate an unreadable blob while ls-tree still sees the trusted floor.
+real_git = shutil.which("git")
+shim = Path("git-shim/git")
+shim.parent.mkdir()
+shim.write_text(f"""#!{sys.executable}
+import os
+import sys
+args = sys.argv[1:]
+if args[2:3] == ["show"] and not args[3].startswith("HEAD:"):
+    raise SystemExit(1)
+os.execv({real_git!r}, [{real_git!r}, *args])
+""")
+shim.chmod(0o755)
+original_path = os.environ["PATH"]
+os.environ["PATH"] = f"{shim.parent.resolve()}:{original_path}"
+try:
+    probe(runner, "unreadable trusted floor refused", report_text(runner), 1, "cannot read committed floor")
+finally:
+    os.environ["PATH"] = original_path
+
+git("update-ref", "-d", "refs/remotes/origin/main")
+probe(runner, "missing origin/main refused", report_text(runner), 1, "cannot resolve merge-base")
+tag = Path(".git/refs/tags/refs/remotes/origin/main")
+tag.parent.mkdir(parents=True)
+tag.write_text(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True))
+probe(runner, "fully spelled tag cannot substitute for a missing remote ref", report_text(runner), 1, "cannot resolve merge-base")
+
+sys.exit(bool(failures))
+R13_REPORT_TEST
+
+((failures == 0))

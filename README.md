@@ -574,8 +574,29 @@ Python callers can set `ChannelOptions(follow_redirects=False)` when a request
 must stay at its approved URL. The default `None` preserves the existing
 policy: `google.api.HttpBody` responses follow redirects, while other response
 types do not. Explicit `True` follows redirects for either response type.
-Outbound response observers expose the actual final URL as `response.url` and
-the original outbound URL as `response.request.url`.
+Outbound response observers expose sanitized final and original outbound
+URLs as `response.url` and `response.request.url`. On successful HTTP
+responses, an RFC entity tag is available as `response.metadata["etag"]`
+and `response.headers["etag"]`. Successful `google.api.HttpBody` responses
+also pack the generated `invariant.v1.HttpEntityTag` message into
+`HttpBody.extensions`. The generated field contains the exact header octets, including quotes and any
+weak prefix. The observer's text representation maps octets to Latin-1 and
+can be encoded as Latin-1 to recover the same bytes. Return the bytes as the
+`If-None-Match` value from the header provider to reuse them on the wire. A 304 has an empty body and is visible through
+the response observer.
+
+For providers that signal a terminal application refusal through a small
+HTTP error body, configure `ChannelOptions(classify_response_refusal=...)`.
+The synchronous callback receives the canonical method path, HTTP status
+and complete body up to 4096 bytes. Returning `True` suppresses retries and
+adds the fixed `HTTP_PROVIDER_REFUSAL` ErrorInfo reason. The error and
+observer never contain those bytes. Scope the predicate to the specific
+method, status and payload shape. Connect clients may opt into exact
+`(domain, reason)` pairs through `ChannelOptions(connect_error_reasons=...)`
+for structured recovery decisions. The transport omits remote ErrorInfo
+metadata and messages. The default fallback for bare HTTP 5xx is UNAVAILABLE.
+Set `ChannelOptions(gateway_only_http_fallback=True)` to limit that mapping
+to HTTP 502–504 and 520–524.
 
 ## Protobuf-derived data schemas
 
@@ -769,14 +790,14 @@ evolution rules, the qualified LanceDB lifecycle, and target limitations.
 Invariant-owned packages are distributed only from Git. They are not published
 to PyPI, the npm registry, crates.io, or another language registry. Every
 language package and the Rust codegen crate share `VERSION` and the single root
-tag `v0.17.0`; new releases do not create language-prefixed tags. The project
+tag `v0.17.1`; new releases do not create language-prefixed tags. The project
 follows Semantic Versioning; while it remains below 1.0, minor releases may
 refine the public API without weakening documented wire guarantees.
 
 Go:
 
 ```bash
-go get github.com/jim-technologies/invariantprotocol/go@v0.17.0
+go get github.com/jim-technologies/invariantprotocol/go@v0.17.1
 ```
 
 The repository is one Go module. `/go` is the package directory, so consumers
@@ -786,26 +807,26 @@ records the root module revision.
 Python:
 
 ```bash
-pip install "invariant-protocol @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.17.0#subdirectory=python"
+pip install "invariant-protocol @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.17.1#subdirectory=python"
 
 # Include the optional PyArrow bridge:
-pip install "invariant-protocol[data] @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.17.0#subdirectory=python"
+pip install "invariant-protocol[data] @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.17.1#subdirectory=python"
 ```
 
 Rust:
 
 ```toml
 [dependencies]
-invariant-protocol = { git = "https://github.com/jim-technologies/invariantprotocol", tag = "v0.17.0" }
+invariant-protocol = { git = "https://github.com/jim-technologies/invariantprotocol", tag = "v0.17.1" }
 
 [build-dependencies]
-invariant-protocol-codegen = { git = "https://github.com/jim-technologies/invariantprotocol", tag = "v0.17.0" }
+invariant-protocol-codegen = { git = "https://github.com/jim-technologies/invariantprotocol", tag = "v0.17.1" }
 ```
 
 TypeScript:
 
 ```bash
-npm install --allow-git=root "github:jim-technologies/invariantprotocol#v0.17.0"
+npm install --allow-git=root "github:jim-technologies/invariantprotocol#v0.17.1"
 ```
 
 For reproducible production builds, replace the tag with a full commit
@@ -822,7 +843,8 @@ dependency, or a `protoc -I` path) so
 flox activate
 make generate
 make build
-make validate     # the full gate: static checks, generated-code staleness, coverage-gated suites, Go race detector
+make validate     # everyday gate with cached Go coverage and race tests
+make validate-full # same checks with uncached Go tests
 make security
 make integration  # Includes local LanceDB plus Docker-backed PostgreSQL/Atlas and ClickHouse
 make parity-release
@@ -842,10 +864,9 @@ before a maintainer runs `make release`, which creates and pushes its single
 annotated `vX.Y.Z` tag. Tag pushes rerun the same gate; the audit workflow
 verifies clean Git installs and can be dispatched on demand.
 
-The verb grammar follows [MAKEFILE-CONTRACT.md](MAKEFILE-CONTRACT.md):
-`make validate` is the single gate, and CI runs exactly
-`flox activate -- make validate` — every toolchain comes from the Flox
-manifest, so CI cannot drift from the local gate.
+The [Makefile contract](MAKEFILE-CONTRACT.md) defines the standard verbs.
+Use `flox activate -- make validate` for everyday work. CI and releases run
+`make validate-full` with the same Flox toolchain and uncached Go tests.
 `make release` is the one publishing verb. It refuses a dirty tree (untracked
 files included), a `HEAD` that is not on `origin/main`, a first `CHANGELOG.md`
 heading other than `## vVERSION`, or a `vVERSION` tag that already exists

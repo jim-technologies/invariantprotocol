@@ -1,0 +1,14 @@
+253a20809e11245b4e149f533709678e2eea9d5c9c7b9a429820d390a47444be  Makefile (validate-full)
+3cac98f836219f53fd4f1370f31b3b3b11415e93da6808ca218840885470c174  Makefile (release)
+99492e0c9633f8e0cec17fe519eb7045b1a9266c9e6e28dff3f1c423a07bf5b3  .github/workflows/ci.yml
+a47f20043f187adf2e58b46c9913948670953faeed4cfd71f8a5b8dbad4a5b79  scripts/coverage_go.sh
+6e6404765b8db580419247dbb65c97a95460ff3a21e7f24c7ad75ce6de83a39b  GNUmakefile (bytes)
+36a36ed4cb7651f9d751b16320aae6236e135754565c170efc3893dd2a149393  .flox/env.json (bytes)
+ef0b5393c5b8cca02bf5402e3c601ea774b15b0cb94a67bc6e3892d08a48127b  .flox/env/manifest.toml (bytes)
+d1755cf02ab0d105f50a470ab2586ab8625af417346d67cb77ca4aeba21847d1  Makefile (bytes)
+9892c0862938d58b898964f0ad8441afafca7293805cf24d29aa5870b32050fc  package.json (bytes)
+29f1e4f4785bb99ce903006b2aa38702a1528e8695422ea9a52f99e002189abe  go.mod (paths)
+acdebea7026159c69657b2fb310aef2e04ded84e5d2d193fc2c002769ee6afc7  python/pyproject.toml (pytest and coverage tables)
+a9f1b8fe126ffbf58a02c32be43815c26ad60d7891815bb55e8a95771bbb92d0  typescript/vitest.config.ts (bytes)
+b456cd7af3d73e33992e1b0faf16cd8b1990a45a8612cd89cd437dcd9324f290  everyday-gate-floor.json (bytes)
+92e68597d25e15ccc0c402331ab9ecdcd6308aa9e7ef07969c9171eacc283d2e  scripts/check-everyday-gate-report (bytes)

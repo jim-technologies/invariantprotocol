@@ -1,0 +1,475 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Reject package-manager overrides in the project, including untracked files
+# and dangling symlinks. Dependency trees and VCS internals are tool-owned.
+config=$(find . \
+  \( -name .git -o -name node_modules \) -prune -o \
+  \( -name .npmrc -o -name .yarnrc -o -name .yarnrc.yml -o \
+  -name .pnpmfile.cjs -o -name .pnpmfile.mjs \) -print -quit)
+if [[ -n "$config" ]]; then
+  printf 'Remove unsupported gate configuration %s.\n' "${config#./}" >&2
+  exit 1
+fi
+
+# Refuse alternate configuration at the remaining tool lookup paths.
+for config in pnpm-workspace.yaml \
+  go.work \
+  {.,python}/uv.toml \
+  {.,python}/{pytest.ini,.pytest.ini,pytest.toml,.pytest.toml,tox.ini,setup.cfg,.coveragerc} \
+  {.,rust}/.cargo/{config,config.toml}; do
+  if [[ -e "$config" || -L "$config" ]]; then
+    printf 'Remove unsupported gate configuration %s.\n' "${config#./}" >&2
+    exit 1
+  fi
+done
+
+# Include fallback and workspace configs, including newly added paths.
+vitest_config_paths=$(find . \
+  \( -name .git -o -name node_modules -o -name .venv -o -name target \) -prune -o \
+  \( -name 'vitest.config.*' -o -name 'vite.config.*' -o \
+  -name 'vitest.workspace.*' -o -name 'vitest.projects.*' \) -print | LC_ALL=C sort)
+while IFS= read -r config; do
+  [[ -n "$config" ]] || continue
+  if [[ ! -f "$config" || -L "$config" ]]; then
+    printf 'Remove unsupported Vitest configuration %s.\n' "${config#./}" >&2
+    exit 1
+  fi
+done <<<"$vitest_config_paths"
+
+while IFS= read -r -d '' module; do
+  if grep -Eq '^[[:space:]]*ignore([[:space:]]|\(|$)' "$module"; then
+    printf 'Remove ignore directive from %s.\n' "${module#./}" >&2
+    exit 1
+  fi
+done < <(find . \( -name .git -o -name node_modules -o -name .venv -o -name target \) -prune -o -name go.mod -print0)
+
+pytest_tables_hash=$(
+  python3 - python/pyproject.toml <<'PYTHON'
+import hashlib
+import json
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as manifest:
+    tool = tomllib.load(manifest).get("tool", {})
+tables = [tool.get("pytest", {}).get("ini_options"), tool.get("coverage")]
+print(
+    hashlib.sha256(json.dumps(tables, sort_keys=True, default=str).encode()).hexdigest()
+)
+PYTHON
+)
+
+if [[ -L GNUmakefile ]] || ! cmp -s GNUmakefile <(printf '%s\n' 'include Makefile' 'GNUmakefile: ;'); then
+  echo "GNUmakefile must contain exactly the reviewed include and empty remake rule." >&2
+  exit 1
+fi
+
+if [[ -e makefile || -L makefile ]]; then
+  echo "Remove lowercase makefile beside GNUmakefile." >&2
+  exit 1
+fi
+
+if [[ -e Makefile.sh || -L Makefile.sh ]]; then
+  echo "Remove Makefile.sh beside Makefile." >&2
+  exit 1
+fi
+
+for rule in '.SUFFIXES:' 'Makefile: ;'; do
+  if ! grep -Fxq -- "$rule" Makefile; then
+    printf 'Makefile must declare %s to prevent implicit remakes.\n' "$rule" >&2
+    exit 1
+  fi
+done
+
+# Reject Make startup settings in bare, quoted, dotted, or inline TOML keys.
+# Flox can decode escaped quoted keys, so reject those before re-pinning too.
+awk '
+  /^[[:space:]]*#/ { next }
+  /(^|[.{,])[[:space:]]*(MAKEFLAGS|"MAKEFLAGS"|\047MAKEFLAGS\047|MAKEFILES|"MAKEFILES"|\047MAKEFILES\047)[[:space:]]*=/ ||
+  /(^|[.{,])[[:space:]]*"([^"\\]|\\.)*\\[^"]*"([[:space:]]*[.=])/ {
+    print FILENAME ":" FNR ": Flox must not set MAKEFLAGS or MAKEFILES or use escaped keys." > "/dev/stderr"
+    bad = 1
+  }
+  END { exit bad }
+' .flox/env/manifest.toml
+
+# Flox activation also reads the manifest embedded in its JSON lock.
+if ! python3 - .flox/env/manifest.lock <<'PYTHON'; then
+import hashlib
+import json
+import re
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as lock_file:
+    lock = json.load(lock_file)
+
+manifest = lock.get("manifest") if isinstance(lock, dict) else None
+if not isinstance(manifest, dict):
+    sys.exit(1)
+variables = manifest.get("vars", {})
+if not isinstance(variables, dict) or {"MAKEFLAGS", "MAKEFILES", "GNUMAKEFLAGS"}.intersection(variables):
+    sys.exit(1)
+hooks = manifest.get("hook", {})
+if not isinstance(hooks, dict):
+    sys.exit(1)
+for name, script in hooks.items():
+    if not isinstance(script, str):
+        sys.exit(1)
+    if not re.search(r"^[ \t]*export\b", script, re.MULTILINE):
+        continue
+    # Preserve the existing reviewed activation hook byte for byte.
+    if name == "on-activate" and hashlib.sha256(script.encode()).hexdigest() == (
+        "2bbefe510a79df0bf313c0c67961348a5d489c7dc5679add8e6e49c82d2d9bb7"
+    ):
+        continue
+    sys.exit(1)
+PYTHON
+  echo ".flox/env/manifest.lock: Flox must not set MAKEFLAGS or MAKEFILES or GNUMAKEFLAGS, or introduce hook exports. The lock must contain a valid manifest." >&2
+  exit 1
+fi
+
+# Check Make syntax that a dry run would hide or execute.
+preflight() {
+  local publisher=$1 recursive_target=$2 slice_arg=$3
+  shift 3
+  awk -v publisher="$publisher" -v target="$recursive_target" -v slice="$slice_arg" '
+    function reject(message) {
+      print FILENAME ":" FNR ": " message > "/dev/stderr"
+      bad = 1
+    }
+    function recipe(command) {
+      match(command, /^[[:space:]@+-]*/)
+      if (substr(command, 1, RLENGTH) ~ /[+-]/) reject("error-ignoring or forced recipe prefix")
+      command = substr(command, RLENGTH + 1)
+      if (command ~ /^[$]([^$]|$)/ && command !~ /^[$]([(]MAKE[)]|[{]MAKE[}])[[:space:]]/) reject("recipe must not start with a Make expansion")
+      if (command ~ /[$][(]MAKE[)]|[$][{]MAKE[}]/) {
+        if (command !~ /^[$]([(]MAKE[)]|[{]MAKE[}])[[:space:]]+(-k[[:space:]]+)?(check-everyday-gate|validate-everyday|validate-full|release-check)([[:space:]]+VALIDATE_FULL_SLICE=)?[[:space:]]*$/)
+          reject("recursive Make must be a standalone gate command")
+      }
+      if (release) {
+        sub(/[[:space:]]+$/, "", command)
+        release_lines++
+        if (release_lines == 1) {
+          recursive = sub(/^[$]([(]MAKE[)]|[{]MAKE[}])[[:space:]]+(-k[[:space:]]+)?/, "", command)
+          if (!recursive || command != target slice) reject("release must run full validation before its publisher")
+        } else if (release_lines == 2 && command == publisher) published = 1
+        else reject("unexpected release command")
+      }
+    }
+    FNR == 1 { release = release_rule = conditional_depth = 0 }
+    { line = $0
+      while (match(line, /\\+$/) && RLENGTH % 2 && (getline next_line) > 0) {
+        sub(/\\$/, "", line)
+        line = line " " next_line
+      }
+    }
+    line ~ /^[ ]*#/ { next }
+    line ~ /^[[:space:]]*((override|export|private)[[:space:]]+)*define([[:space:]]|$)/ { reject("multi-line define is not allowed") }
+    line ~ /(^|[^[:alnum:]_])(MAKEFLAGS|GNUMAKEFLAGS|MAKEFILES|MFLAGS|MAKELEVEL|MAKECMDGOALS|MAKE_RESTARTS|MAKE_TERMOUT|MAKE_TERMERR)([^[:alnum:]_]|$)|^[[:space:]]*[.](IGNORE|ONESHELL|RECIPEPREFIX|SECONDEXPANSION)([[:space:]:+?=]|$)/ {
+      reject("unsafe Make directive or special Make variable")
+    }
+    line ~ /[$][({](origin|flavor)[[:space:]]|(^|[^[:alnum:]_])(MAKEOVERRIDES|[.]VARIABLES)([^[:alnum:]_]|$)|command-variables|[$][({][[:alnum:]_.-]*[$]/ {
+      reject("Make must not inspect how it was invoked or compute variable names")
+    }
+    line ~ /(^|[^$])([$][$])*[$][({](shell|eval|file)[[:space:]]|[$][({]call[[:space:]]/ {
+      reject("Make must not execute functions with side effects during planning")
+    }
+    line ~ /^\t/ { recipe(line); next }
+    line ~ /(^|[^[:alnum:]_])(SHELL|[.]SHELLFLAGS)[[:space:]]*(:{1,3}|[+?!])?=/ &&
+      line !~ /^(SHELL := bash|[.]SHELLFLAGS := -euo pipefail -c)$/ {
+      reject("unexpected Make shell override")
+    }
+    line ~ /(^|[^[:alnum:]_])MAKE(_COMMAND)?[[:space:]]*(:{1,3}|[+?!])?=/ ||
+      line ~ /^[[:space:]]*[^#=]+!=/ {
+      reject("unsafe Make assignment")
+    }
+    line ~ /^[[:space:]]*(-?include|sinclude)[[:space:]]/ && !(ARGC > 2 && line == "include make/*.mk") {
+      reject("uninspected Make include")
+    }
+    { sub(/#.*/, "", line) }
+    line ~ /^[[:space:]]*$/ { next }
+    {
+      if (line ~ /^[[:space:]]*(ifeq|ifneq|ifdef|ifndef|else|endif)([[:space:]]|$)/) {
+        if (release_rule) reject("release rules must not contain Make conditionals")
+        if (line ~ /^[[:space:]]*if/) conditional_depth++
+        if (line ~ /^[[:space:]]*endif/) conditional_depth--
+        next
+      }
+      release = line ~ /^[^:=;]*(^|[[:space:]])release([[:space:]][^:=;]*)?[[:space:]]*::?([^=]|$)/
+      release_rule = release || line ~ /^[^:=;]*(^|[[:space:]])release-check([[:space:]][^:=;]*)?[[:space:]]*::?([^=]|$)/
+      if (release && line ~ /;/) reject("release requires separate recipe lines")
+      if (release_rule && line ~ /[$]/) reject("release prerequisites must be literal")
+      if (release_rule && conditional_depth) reject("release rules must not contain Make conditionals")
+      if (line ~ /^[^=:#]+:[^=]*;/) {
+        sub(/^[^;]*;/, "", line)
+        recipe(line)
+      }
+    }
+    END {
+      if (!published) reject("release must have one publisher")
+      exit bad
+    }
+  ' "$@"
+}
+
+# Inspect validation plans only after the static preflight has succeeded.
+make_plan() {
+  local output
+  output=$(env -u MAKEFLAGS -u GNUMAKEFLAGS -u MFLAGS -u MAKEFILES -u MAKE_COMMAND "$1" --no-print-directory -n -B "${@:2}") || return
+  reject_masking "$output" || return
+  printf '%s\n' "$output"
+}
+
+reject_masking() {
+  if grep -En '([|][|]|;)[[:space:]]*(true|:|exit[[:space:]]+0)([^[:alnum:]_-]|$)|(^|[;|&[:space:]])set[[:space:]]+[+]e([^[:alnum:]_-]|$)' <<<"$1" >&2; then
+    echo "Validation must propagate failures." >&2
+    return 1
+  fi
+}
+
+# Prerequisites shared by release and validate-full may run earlier in release.
+check_release_plan() {
+  if ! awk -v publisher="$3" '
+    NR == FNR { required[$0]++; next }
+    $0 == publisher { published++; next }
+    !published { required[$0]-- }
+    END {
+      for (line in required) if (required[line] > 0) exit 1
+      exit (published != 1)
+    }
+  ' <(printf '%s\n' "$1") <(printf '%s\n' "$2") ||
+    grep -Eq '(^|[;&|[:space:]])((git[[:space:]]+(push|tag))|(gh[[:space:]]+release)|((docker|oras)[[:space:]]+push)|(wrangler[[:space:]]+deploy))([[:space:]]|$)' <<<"$2" ||
+    grep -Fxv -- "$3" <<<"$2" | grep -E -- "(^|[^[:alnum:]_.-])([.]/)?${4}([^[:alnum:]_.-]|\$)" >/dev/null; then
+    echo "Release must complete full validation before its one publisher." >&2
+    return 1
+  fi
+}
+
+pin_record() {
+  local label=$1 hash
+  shift
+  # Normalize only CRLF. YAML block scalars and shell plans can use whitespace.
+  hash=$(sed 's/\r$//' "$@" | sha256sum) || return
+  printf '%s  %s\n' "${hash%% *}" "$label"
+}
+
+byte_pin_record() {
+  local label=$1 hash
+  shift
+  # Hash each named file separately so file boundaries and names are pinned too.
+  hash=$(sha256sum -- "$@" | sha256sum) || return
+  printf '%s  %s\n' "${hash%% *}" "$label"
+}
+
+check_pins() {
+  local record
+  if cmp -s scripts/everyday-gate.sha256 <(printf '%s\n' "$pins"); then
+    return
+  fi
+  # Keep the specific mismatch diagnostics for changed inputs.
+  while IFS= read -r record; do
+    if ! grep -Fxq -- "$record" scripts/everyday-gate.sha256; then
+      printf '%s changed. Review the change and run make pin-everyday-gate.\n' "${record#*  }" >&2
+      return 1
+    fi
+  done <<<"$pins"
+  echo "scripts/everyday-gate.sha256 does not match the complete pin list. Run make pin-everyday-gate." >&2
+  return 1
+}
+
+announce_repins() {
+  local base record previous label
+  # Standalone fixtures and source archives may have no Git history.
+  [[ $(git rev-parse --show-prefix 2>/dev/null) == "" ]] || return 0
+  base=$(git merge-base HEAD refs/remotes/origin/main 2>/dev/null ||
+    git merge-base HEAD refs/heads/main 2>/dev/null) || return 0
+  previous=$(git show "$base:scripts/everyday-gate.sha256" 2>/dev/null) || previous=''
+  while IFS= read -r record; do
+    if grep -Fxq -- "$record" <<<"$previous"; then
+      continue
+    fi
+    label=${record#*  }
+    printf '%s\n' "${label%% *}"
+  done <<<"$pins" | awk '!seen[$0]++ { print "Re-pinned " $0 }'
+}
+
+pin_mode=check
+if [[ ${1:-} == --pin ]]; then
+  pin_mode='write'
+  shift
+fi
+check_goflags() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    match($0, /(^|[[:space:]])GOFLAGS[[:space:]]*(:{1,3}|[+?!])?=[[:space:]]*/) {
+      value = substr($0, RSTART + RLENGTH)
+      sub(/[[:space:]]+#.*/, "", value)
+      sub(/[[:space:]]+$/, "", value)
+      if ($0 ~ /^\t/ && $0 !~ /^[^=]*GOFLAGS[[:space:]]/) sub(/[[:space:]]+(scripts\/check-everyday-gate-report[[:space:]]+go-race[[:space:]]+--[[:space:]]+)?(go|govulncheck)[[:space:]].*$/, "", value)
+      if (value !~ /^(-mod=(readonly|mod|vendor)|"-mod=(readonly|mod|vendor)"|\047-mod=(readonly|mod|vendor)\047)$/) {
+        print FILENAME ":" FNR ": GOFLAGS may only set -mod" > "/dev/stderr"
+        bad = 1
+      }
+    }
+    END { exit bad }
+  ' "$@"
+}
+
+check_go_tests() {
+  local packages=$1
+  awk -v packages="$packages" '
+    BEGIN { RS = "[;\n]|&&|[|][|]" }
+    match($0, /(^|[[:space:]])go[[:space:]]+test[[:space:]]+/) {
+      tests++
+      command = substr($0, RSTART + RLENGTH)
+      count = split(command, args)
+      found = 0
+      for (i = 1; i <= count; i++) {
+        arg = args[i]
+        gsub(/["\047]/, "", arg)
+        if (arg ~ /^--?(test[.])?(run|skip|short|list|args)(=|$)/) bad = 1
+        if (arg == packages) found++
+        else if (arg ~ /^--?(test[.])?(count|timeout|parallel|covermode|coverprofile|cpu)$/) i++
+        else if (arg !~ /^--?(test[.])?[[:alnum:]][[:alnum:]-]*(=.+)?$/ && arg != "$@") bad = 1
+      }
+      if (found != 1) bad = 1
+    }
+    END { exit (bad || !tests) }
+  '
+}
+
+check_ci_floor() {
+  local workflow=$1
+  shift
+  if grep -En 'continue-on-error|^[[:space:]]*(-[[:space:]]+)?[?]([[:space:]]|$)|[\\]' "$workflow" >&2; then
+    echo "CI must propagate validation failures." >&2
+    return 1
+  fi
+  local slice suffix
+  for slice in "$@"; do
+    suffix=${slice:+[[:space:]]+VALIDATE_FULL_SLICE=$slice}
+    if ! awk -v re="^[[:space:]]*(-[[:space:]]+)?run:[[:space:]]+(flox[[:space:]]+activate[[:space:]]+--[[:space:]]+)?make[[:space:]]+validate-full${suffix}[[:space:]]*\$" '
+      pending && $0 !~ /^[[:space:]]*(#|$)/ { match($0, /^ */); if (RLENGTH > key) bad = 1; else ok = 1; pending = 0 }
+      $0 ~ re { match($0, /^[[:space:]]*(-[[:space:]]+)?/); key = RLENGTH; pending = 1 }
+      END { exit !((ok || pending) && !bad) }' "$workflow"; then
+      echo "CI must run make validate-full${slice:+ VALIDATE_FULL_SLICE=$slice}." >&2
+      return 1
+    fi
+  done
+}
+
+preflight 'scripts/release.sh' validate-full '' Makefile
+
+check_goflags Makefile .flox/env/manifest.toml scripts/coverage_go.sh
+
+check_full() {
+  local plan=$1 target=$2
+  if ! check_go_tests './...' <<<"$plan"; then
+    echo "$target must test all Go packages without test filters." >&2
+    return 1
+  fi
+  if ! awk '
+    BEGIN { RS = "[;\n]|&&|[|][|]" }
+    /(^|[[:space:]])go[[:space:]]+test([[:space:]]|$)/ {
+      tests++
+      if ($0 !~ /[[:space:]]-count(=|[[:space:]]+)0*[1-9][[:digit:]]*([[:space:]]|$)/) {
+        print "Missing a positive -count: " $0
+        bad = 1
+      }
+    }
+    END { exit (bad || !tests) }
+  ' <<<"$plan"; then
+    echo "$target must run every Go test uncached." >&2
+    return 1
+  fi
+
+  # shellcheck disable=SC2016 # Match the helper's literal package-list variable.
+  if ! check_go_tests '$packages' <scripts/coverage_go.sh ||
+    ! reject_masking "$(cat scripts/coverage_go.sh)"; then
+    echo "The coverage helper must test its full package list." >&2
+    return 1
+  fi
+
+  # The coverage recipe passes its arguments to the helper's Go test.
+  if ! awk '
+    BEGIN { RS = "[;\n]|&&|[|][|]" }
+    /^[[:space:]]*(shift([[:space:]]|$)|set[[:space:]]+--([[:space:]]|$))/ { args_changed = 1 }
+    /(^|[[:space:]])go[[:space:]]+test([[:space:]]|$)/ {
+      tests++
+      if (args_changed || $0 !~ /[[:space:]]"[$]@"([[:space:]]|$)/) bad = 1
+    }
+    END { exit (bad || !tests) }
+  ' scripts/coverage_go.sh ||
+    ! grep -Eq '^[[:space:]]*scripts/coverage_go[.]sh[[:space:]]+-count=0*[1-9][[:digit:]]*([[:space:]]|$)' <<<"$plan" ||
+    grep -E '^[[:space:]]*scripts/coverage_go[.]sh([[:space:]]|$)' <<<"$plan" |
+    grep -Evq '^[[:space:]]*scripts/coverage_go[.]sh[[:space:]]+-count=0*[1-9][[:digit:]]*([[:space:]]|$)'; then
+    echo "$target must pass a positive -count through the Go coverage helper." >&2
+    return 1
+  fi
+}
+
+full_plan="$(make_plan "$1" validate-full)"
+release_plan="$(make_plan "$1" release)"
+workflow=.github/workflows/ci.yml
+
+if [[ "$pin_mode" == check ]]; then
+  plan="$(make_plan "$1" validate)"
+  # Coverage delegates the Go command to this helper.
+  if [[ "$plan" == *scripts/coverage_go.sh* ]]; then
+    plan+=$'\n'"$(cat scripts/coverage_go.sh)"
+  fi
+
+  if printf '%s\n' "$plan" | grep -Ein -- "(^|[=\"'[:space:]])-{1,2}(test[.])?count[=[:space:]]+[+-]?(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*)([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(firefox|webkit)([^[:alnum:]_]|$)|PLAYWRIGHT_PROJECTS=.?all([^[:alnum:]_]|$)"; then
+    echo "The everyday gate must use cached Go tests and Chromium." >&2
+    exit 1
+  fi
+
+  if ! grep -Eq '^scripts/check-everyday-gate[[:space:]]' <<<"$full_plan"; then
+    echo "Full validation must run check-everyday-gate." >&2
+    exit 1
+  fi
+  check_full "$full_plan" validate-full
+  check_full "$release_plan" release
+  check_release_plan "$full_plan" "$release_plan" 'scripts/release.sh' 'scripts/release[.]sh'
+  check_ci_floor "$workflow" ''
+fi
+
+pins=$(pin_record "Makefile (validate-full)" <<<"$full_plan")
+pins+=$'\n'"$(pin_record "Makefile (release)" <<<"$release_plan")"
+pins+=$'\n'"$(pin_record "$workflow" "$workflow")"
+pins+=$'\n'"$(pin_record scripts/coverage_go.sh scripts/coverage_go.sh)"
+
+pins+=$'\n'"$(byte_pin_record "GNUmakefile (bytes)" GNUmakefile)"
+pins+=$'\n'"$(byte_pin_record ".flox/env.json (bytes)" .flox/env.json)"
+pins+=$'\n'"$(byte_pin_record ".flox/env/manifest.toml (bytes)" .flox/env/manifest.toml)"
+pins+=$'\n'"$(byte_pin_record "Makefile (bytes)" Makefile)"
+
+pins+=$'\n'"$(byte_pin_record "package.json (bytes)" package.json)"
+# Hash the sorted, NUL-delimited entry names, including untracked modules.
+module_paths_hash=$(find . -name .git -prune -o -name go.mod -printf '%P\0' |
+  LC_ALL=C sort -z | sha256sum)
+pins+=$'\n'"${module_paths_hash%% *}  go.mod (paths)"
+
+pins+=$'\n'"$pytest_tables_hash  python/pyproject.toml (pytest and coverage tables)"
+
+while IFS= read -r config; do
+  [[ -n "$config" ]] || continue
+  config=${config#./}
+  pins+=$'\n'"$(byte_pin_record "$config (bytes)" "$config")"
+done <<<"$vitest_config_paths"
+
+for artifact in everyday-gate-floor.json scripts/check-everyday-gate-report; do
+  if [[ ! -f "$artifact" || -L "$artifact" ]]; then
+    printf 'Expected a regular file at %s.\n' "$artifact" >&2
+    exit 1
+  fi
+  pins+=$'\n'"$(byte_pin_record "$artifact (bytes)" "$artifact")"
+done
+
+if [[ "$pin_mode" == write ]]; then
+  printf '%s\n' "$pins" >scripts/everyday-gate.sha256
+else
+  check_pins
+  announce_repins
+fi

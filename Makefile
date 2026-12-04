@@ -1,5 +1,9 @@
 .DEFAULT_GOAL := help
 
+# Prevent implicit remakes before validation can run.
+.SUFFIXES:
+Makefile: ;
+
 .PHONY: help help-all build validate validate-static audit release release-test version-check parity parity-release git-install-check connect-interop postgres-integration clickhouse-integration lance-integration sqlite-integration data-integration integration lint fmt fmt-check go-mod-check test test-go race-go test-python test-rust test-typescript coverage coverage-go coverage-python coverage-rust coverage-typescript typecheck proto-comments public-surface security bench generate openapi-codegen-check deps verify-generate breaking
 
 help: ## One-screen help (make help-all for every target)
@@ -7,7 +11,7 @@ help: ## One-screen help (make help-all for every target)
 	@echo "  make fmt        format code, apply safe linter fixes"
 	@echo "  make generate   regenerate committed build artifacts"
 	@echo "  make test       run all language test suites"
-	@echo "  make validate   the full offline gate"
+	@echo "  make validate   the everyday offline gate"
 	@echo "  make release    tag and push v<VERSION> (maintainers, after CI passes on main)"
 	@echo ""
 	@echo "Everything else: make help-all"
@@ -21,9 +25,24 @@ build: node_modules/.package-lock.json ## Build every language package and comma
 	cd rust && cargo build --workspace --locked
 	npm run build
 
-# The single gate (see MAKEFILE-CONTRACT.md). CI runs exactly
-# `flox activate -- make validate` in one job, so CI cannot drift from it.
-validate: validate-static verify-generate coverage race-go ## Run the full gate: static checks, generated-code staleness, coverage-gated tests, and the Go race detector.
+# CI runs validate-full in one job (see MAKEFILE-CONTRACT.md).
+.PHONY: validate-everyday validate-full
+validate: ## Run the everyday gate.
+	$(MAKE) check-everyday-gate
+	$(MAKE) validate-everyday
+
+# Dry-run safety applies across this Makefile and its inspected includes.
+# Use recursive Make only as a standalone gate command, propagate recipe errors
+# without - or + prefixes, and avoid side-effecting Make functions such as shell.
+.PHONY: check-everyday-gate
+check-everyday-gate: ## Check validation direction and run the guard self-test.
+	@scripts/check-everyday-gate "$(MAKE_COMMAND)"
+	@scripts/check-everyday-gate-test "$(MAKE_COMMAND)"
+
+validate-everyday: validate-static verify-generate coverage-go-cached coverage-python coverage-rust coverage-typescript race-go-cached
+
+.PHONY: coverage-go-cached race-go-cached
+validate-full: check-everyday-gate validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite.
 
 validate-static: version-check parity fmt-check lint typecheck proto-comments breaking release-test public-surface go-mod-check ## Run the static slice of validate: formatting, lint, type, schema, breaking-change, release-guard, and policy checks.
 
@@ -40,6 +59,7 @@ parity-release: ## Reject a release while any core feature lacks four-language s
 	python3 scripts/check_feature_parity.py --release
 
 release: ## Create and push the annotated v<VERSION> tag after the release guards (maintainers only).
+	$(MAKE) validate-full
 	scripts/release.sh
 
 release-test: ## Pin the release guards and the tag push in throwaway Git fixtures.
@@ -131,7 +151,10 @@ test-go: ## Run Go unit and transport-integration tests.
 	GOFLAGS=-mod=readonly go test ./...
 
 race-go: ## Run the concurrent Go runtime under the race detector.
-	GOFLAGS=-mod=readonly go test -count=1 -race ./...
+	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -count=1 -race ./...
+
+race-go-cached:
+	GOFLAGS=-mod=readonly scripts/check-everyday-gate-report go-race -- go test -json -race ./...
 
 test-python: ## Run Python unit and transport-integration tests.
 	cd python && uv run --locked python -m pytest tests/
@@ -145,16 +168,19 @@ test-typescript: node_modules/.package-lock.json ## Run TypeScript unit and tran
 coverage: coverage-go coverage-python coverage-rust coverage-typescript ## Run tests with maintained coverage floors.
 
 coverage-go: ## Run Go tests and enforce authored-code statement coverage.
+	scripts/coverage_go.sh -count=1
+
+coverage-go-cached:
 	scripts/coverage_go.sh
 
 coverage-python: ## Run Python tests with branch coverage.
-	cd python && uv run --locked python -m pytest --cov=invariant --cov-branch --cov-report=term-missing tests/
+	cd python && ../scripts/check-everyday-gate-report pytest -- uv run --locked python -m pytest -o junit_family=xunit1 --junitxml=@REPORT@ --cov=invariant --cov-branch --cov-report=term-missing tests/
 
 coverage-rust: ## Run Rust tests with LLVM source coverage.
-	cd rust && LLVM_COV="$$(command -v llvm-cov)" LLVM_PROFDATA="$$(command -v llvm-profdata)" cargo llvm-cov --workspace --locked --ignore-filename-regex '/target/' --fail-under-lines 80
+	cd rust && LLVM_COV="$$(command -v llvm-cov)" LLVM_PROFDATA="$$(command -v llvm-profdata)" ../scripts/check-everyday-gate-report cargo-coverage -- cargo llvm-cov --workspace --locked --color=never --ignore-filename-regex '/target/' --fail-under-lines 80
 
 coverage-typescript: node_modules/.package-lock.json ## Run TypeScript tests with V8 coverage.
-	npm run test:coverage
+	scripts/check-everyday-gate-report vitest -- npm run test:coverage -- --reporter=default --reporter=json --outputFile.json=@REPORT@
 
 bench: ## Run Go, Python, and Rust benchmarks.
 	GOFLAGS=-mod=readonly go test -bench=. -benchtime=2s -run=^$$ ./...
@@ -183,3 +209,7 @@ breaking: ## Check proto breaking changes against the previous release tag (a pu
 verify-generate: node_modules/.package-lock.json ## Verify generated build artifacts are committed, then compile the imported OpenAPI fixture.
 	scripts/verify_generate.sh
 	scripts/check_openapi_codegen.sh
+
+.PHONY: pin-everyday-gate
+pin-everyday-gate: ## Refresh reviewed CI and validation pins.
+	@scripts/check-everyday-gate --pin "$(MAKE_COMMAND)"

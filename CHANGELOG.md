@@ -22,9 +22,10 @@ but never silent wire-behavior regressions.
 
 ### Changed
 
+- Run cached Go tests in the everyday gate. Release and CI require uncached Go tests, reviewed gate pins, and trusted test-count floors.
 - Updated the Flox toolchain and the compatible Go, Python, Rust, and
   TypeScript dependency locks. The LanceDB qualification now uses LanceDB
-  0.41.0 and PyArrow 26.0.1.
+  0.42.1 and PyArrow 26.0.1.
 
 ### Fixed
 
@@ -32,6 +33,11 @@ but never silent wire-behavior regressions.
   request body. The Node host sends early responses before draining the
   remaining upload, including with connect-node 2.3, so a client waiting
   for the deadline response can receive it while its upload is paused.
+
+## v0.17.1 — 2026-11-24
+
+- Expose scoped outbound HTTP response metadata and Connect error reasons.
+- Preserve conditional HTTP entity-tag octets and the default bare-5xx fallback.
 
 ## v0.17.0 — 2026-11-19
 
