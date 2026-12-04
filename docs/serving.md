@@ -1,14 +1,13 @@
 # Serve a protobuf service
 
-[Build one descriptor image](../README.md#build-contract) and generate
-bindings from it. Implement the generated service, register it with Invariant,
-then mount the host you need.
+Build one descriptor image and generate bindings from it. Register the
+generated service once and mount it through the host you need.
+[Build the contract](../README.md#serve-a-contract)
 
 ## Register the implementation
 
-These examples use the generated bindings for a `greet.v1.GreetService`
-defined by the application. The application owns its business logic and
-supplies the service implementation.
+These examples assume an application-defined `greet.v1.GreetService`.
+The generated service wraps the application's business logic.
 
 | Language | Constructor and registration | Native serving |
 | --- | --- | --- |
@@ -17,7 +16,7 @@ supplies the service implementation.
 | Rust | `Server::from_descriptor` and generated `register_greet_service_server` | `grpc_routes()`, then add to Tonic |
 | TypeScript | `Server.fromDescriptor` and `register(GreetService, implementation)` | `grpcServer()`, then bind grpc-js |
 
-Go:
+### Go
 
 ```go
 server, err := invariant.ServerFromDescriptor("descriptor.binpb")
@@ -28,7 +27,7 @@ greetpb.RegisterGreetServiceServer(server, greeter)
 return server.Serve(listener)
 ```
 
-Python:
+### Python
 
 ```python
 from invariant import Server
@@ -43,7 +42,7 @@ Use `async def` for unary Python methods and async generator methods for
 server-streaming. For native gRPC, configure TLS, ports, and options on the
 `grpc.aio.Server` returned by `grpc_server()`.
 
-Rust:
+### Rust
 
 ```rust
 let server = std::sync::Arc::new(
@@ -60,7 +59,7 @@ Use the `invariant-protocol-codegen` build dependency to generate the Tonic
 registration bridge. The [interoperability server](../rust/examples/connect_interop_server.rs)
 shows a full implementation.
 
-TypeScript:
+### TypeScript
 
 ```ts
 import { Server } from "@jim-technologies/invariant-protocol";
@@ -75,37 +74,30 @@ server.register(GreetService, {
 const handler = server.fetchHandler();
 ```
 
-Use generated Protobuf-ES descriptors with Connect-ES `ServiceImpl<T>`
-implementations. `httpHandler()` fits Node HTTP. `fetchHandler()` fits
-request/response hosts running on Node, including the
-[Next.js adoption example](nextjs.md).
+Register generated Protobuf-ES descriptors with Connect-ES
+`ServiceImpl<T>` implementations. Use `httpHandler()` for Node HTTP and
+`fetchHandler()` for WHATWG Request and Response hosts on Node.
+[Next.js App Router](nextjs.md)
 
 ## Choose the host
 
 | Surface | Boundary |
 | --- | --- |
 | Native gRPC | The language-native server owns listeners, credentials, and gRPC options. |
-| Connect | `POST /{package.Service}/{Method}`. Unary accepts JSON or protobuf. Streaming uses `application/connect+json` or `application/connect+proto`. |
-| MCP | JSON-RPC tools over stdio and `POST /mcp`. |
-| CLI | Unary JSON and newline-delimited streaming responses. |
-| Discovery | `GET /`, `GET /__invariant/tools`, and `GET /__invariant/descriptor.binpb`. |
-| Probes | `GET /healthz` and `GET /readyz` report host readiness once built. |
+| Connect | `POST /{package.Service}/{Method}`. Unary uses `application/json` or `application/proto`. Server streams use `application/connect+json` or `application/connect+proto`. |
+| MCP | JSON-RPC tools over stdio or `POST /mcp`. |
+| CLI | Unary ProtoJSON and newline-delimited ProtoJSON streams. |
+| Discovery | `GET /` and `GET /__invariant/tools` return the catalog. `GET /__invariant/descriptor.binpb` returns the descriptor. |
+| Probes | `GET /healthz` and `GET /readyz` show that the projection host is responding. |
 
-Go exposes `HTTPHandler()`, Python exposes `asgi_app()`, Rust exposes
-`projections::http::http_router`, and TypeScript offers the two hosts above.
-Use your host's own drain and shutdown policy when mounting an adapter. Go
-and Rust supply projection runners with configurable HTTP drain timeouts.
-Python delegates HTTP shutdown to its ASGI host.
+Set projection filters before registration. Configure middleware and limits
+before creating or using the host. Native gRPC retains every cardinality of
+the registered service. The HTTP adapters follow the enclosing host's
+shutdown policy. Go and Rust also provide projection runners with
+configurable HTTP drain timeouts.
 
-Configure shared interceptors, projection filters, and method limits before
-registration or serving. Filters select optional projection entries. The
-registered native service retains its own complete gRPC surface. The
-[parity matrix](feature-parity.md#idiomatic-shape-mirror) lists exact API names.
-
-Co-located application components can share a typed port and call its
-implementation directly. Programs that need Invariant's validation or
-interceptors can use the in-process `invoke` and `invoke_stream` equivalents
-without opening a network connection.
+Use the in-process invocation APIs when a caller needs shared validation
+or interceptors without a network hop. [Runtime API matrix](feature-parity.md#idiomatic-shape-mirror)
 
 ## Call from the shell
 
@@ -125,16 +117,19 @@ complete output string.
 
 Send one JSON-RPC message to `POST /mcp`. Set `Content-Type: application/json`
 and advertise both `application/json` and `text/event-stream` in `Accept`.
-Clients handle both response types. The supported modern `2026-07-28` tool
-profile provides `server/discover`, `tools/list`, and `tools/call`.
-Send the protocol version in the header and request metadata. `Mcp-Method`
-and tool-call `Mcp-Name` must match the body. The supported handshake profile
-`2025-11-25` remains available over HTTP and stdio. Its version is negotiated
-with `initialize`. See the
-[MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+Handle both response types.
 
-The following call requests progress from a registered server-streaming tool
-with `params._meta.progressToken`. Use a string or JavaScript-safe integer.
+| Profile | How to start a call |
+| --- | --- |
+| `2026-07-28` HTTP | Use `server/discover`, `tools/list`, or `tools/call`. Send `MCP-Protocol-Version` in the header and the matching version and client capabilities in `params._meta`. Mirror the method in `Mcp-Method` and the called tool name in `Mcp-Name`. |
+| `2025-11-25` HTTP or stdio | Negotiate with `initialize`. Send `MCP-Protocol-Version: 2025-11-25` on subsequent HTTP requests. |
+
+Both HTTP profiles are stateless and accept POST on `/mcp`.
+[MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+
+This example assumes a registered `StreamGreet` method with a string
+`name` and an integer `count`. Use a string or JavaScript-safe integer as
+the progress token.
 
 ```sh
 curl --no-buffer http://127.0.0.1:8080/mcp \
@@ -159,19 +154,18 @@ curl --no-buffer http://127.0.0.1:8080/mcp \
   }'
 ```
 
-SSE starts when a server-streaming tool with a progress token yields its
-first message. Unary calls and failures before the stream starts return JSON.
-SSE sends request-scoped `notifications/progress` counts and one final
-JSON-RPC reply with the call ID. Its accumulated result uses the same limit
-as buffered MCP. Closing the originating response cancels the work. Stdio
-supports in-flight cancellation notifications. `/mcp` accepts only POST
-and uses no session ID or replay cursor.
+An eligible call starts SSE when the tool yields its first message. Unary
+calls and errors before SSE starts use JSON. SSE sends
+`notifications/progress` counts and one final JSON-RPC reply with the
+call ID. The final reply carries the accumulated tool output under the
+same byte limit as buffered MCP. A client disconnect cancels outstanding
+work. Stdio uses cancellation notifications for in-flight calls.
 
-The MCP endpoint rejects requests with an `Origin` header by default.
-Use host authentication and authorization before exposing discovery or
-execution. Authenticated calls still traverse shared interceptors. See the
-[Connect protocol reference](https://connectrpc.com/docs/protocol/) for
-Connect stream envelopes.
+The MCP endpoint rejects requests with an `Origin` header. Authenticate
+in the enclosing host before admitting discovery or tool calls. Use a
+streaming-capable host and proxy for SSE. Connect server streaming uses
+its own message and end-stream envelopes.
+[Connect protocol](https://connectrpc.com/docs/protocol/)
 
 ## Protect the boundary
 
@@ -201,7 +195,7 @@ HTTP ownership follows the language stack, as described in the
 [runtime stack policy](runtime-stacks.md). Both adapters register unary
 methods.
 
-Canonical HTTP calls use the full Connect path, including content type and an
-explicit body even for an empty request. Go, Python, and TypeScript can also
-consume the primary `google.api.http` mapping. Application hosts own
-outbound credentials and redirect policy.
+Canonical HTTP calls use the full Connect path, including a content type and
+a body for empty requests. Go, Python, and TypeScript use the primary
+`google.api.http` binding when one is present. Rust uses canonical Connect
+paths. Configure outbound credentials and redirects in the client.

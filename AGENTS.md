@@ -1,103 +1,64 @@
 # Invariant Protocol contributor instructions
 
-Start with the authored `.proto`, the registered service, and the
-[parity contract](conformance/feature-parity.json). Read the
-[serving guide](docs/serving.md) when changing a wire boundary and
-[runtime stack policy](docs/runtime-stacks.md) when changing dependencies.
+| Change | Read first |
+| --- | --- |
+| RPC dispatch, HTTP, MCP, or CLI | [Serving](docs/serving.md), [runtime stacks](docs/runtime-stacks.md) |
+| Portable SDK behavior | [Feature parity](conformance/feature-parity.json), [parity rules](docs/feature-parity.md) |
+| Data types, evolution, or rendering | [Data contracts](docs/data-schemas.md), [CDC](docs/cdc.md) |
+| Dependencies, validation, or release | [Flox manifest](.flox/env/manifest.toml), [Makefile contract](MAKEFILE-CONTRACT.md) |
 
-## Boundaries
+## Contract and dispatch
 
-- **Contract** lives in protobuf. Compile one descriptor image with source
-  comments, then generate standard language bindings from that image.
-  Ship the image with its bindings. Runtime descriptor use is for
-  discovery, validation, reflection, and remote adapters.
-- **Core** is typed dispatch through the registration catalog. Resolve
-  each call through the internal catalog. Preserve generated local message
-  types, full method identity, interceptors, deadlines, cancellation, and
-  status details. Discovery exposes immutable metadata snapshots only.
-- **Inbound adapters** translate native gRPC, Connect, MCP, and CLI calls
-  into shared dispatch. **Outbound adapters** use generated or
-  descriptor-driven clients. Native hosts own listeners, TLS, and transport
-  options. Keep application business logic in the caller's typed service.
-- Use `package.Service.Method` to identify tools and in-process calls, and
-  `/{package.Service}/{Method}` for RPC routes. The CLI takes the fully
-  qualified service and method as separate arguments. Emit canonical
-  ProtoJSON, including each field's `json_name` and string-encoded
-  64-bit integers. Keep Connect routing on canonical method paths.
-- Freeze configuration and generated registration at the first serving or
-  invocation boundary. Apply projection filters during registration.
-  Preserve every registered native gRPC method.
-- Keep idiomatic native registration and middleware APIs. Python is
-  async-only. Check coroutine or async-generator shape at registration
-  and dispatch. Rust extracts generated Tonic routes. TypeScript registers
-  Protobuf-ES `DescService` and shares one HTTP core across Node and Fetch.
+- Author protobuf once. Build one descriptor image with source comments and
+  generate standard bindings from it. Ship the image with those bindings.
+- Resolve every call through the server-owned registry. Preserve generated
+  message types, method identity, interceptors, deadlines, cancellation, and
+  status details. Discovery returns immutable metadata snapshots.
+- Tool and in-process identifiers are `package.Service.Method`. RPC routes
+  use `/{package.Service}/{Method}`. The CLI takes service and method as
+  separate arguments. Use canonical ProtoJSON on application JSON boundaries.
+- Freeze registration and options at first use. Projection filters affect
+  discovery and projected dispatch. Retain the complete native service.
+- Keep hosts thin and use native registration and interceptor APIs. Python
+  handlers are coroutines for unary calls and async generators for streams.
   Use an isolated descriptor pool for dynamic Python clients.
+  Rust hosts generated Tonic routes. TypeScript's Node and Fetch hosts share
+  the HTTP core. Business code belongs in the application's typed service.
 
-## Serving and security
+## Transport and security
 
-- Authenticate before the projection reads a body. Treat HTTP headers as
-  untrusted. Map reviewed metadata only, and carry verified identity in
-  host-owned context. The TypeScript hook returns fresh `ContextValues`
-  for each request. Keep its error handling and body-lifecycle tests on both
-  hosts. See [host invariants](docs/runtime-stacks.md#host-invariants).
-- Apply independent encoded byte limits to unary and streaming Connect
-  inputs and outputs. Bound stream allocation before reading a payload.
-  Keep one absolute HTTP deadline across parsing and execution. Propagate
-  cancellation into handlers.
-- MCP uses the shared tool catalog. HTTP accepts one JSON-RPC message per
-  request. Return request-scoped SSE progress and a bounded terminal
-  result through Streamable HTTP. Scope cancellation to the originating
-  response and deadline. Keep host authentication, strict request
-  metadata, Origin handling, and buffering tests at the boundary.
-- Native gRPC retains every cardinality. Connect, MCP, and CLI project
-  unary and server-streaming methods. Remote proxies register unary
-  methods. Keep native reflection and lifecycle under the language's
-  standard runtime.
-- Use the public interceptor and protobuf APIs. Recover unexpected
-  handler failures at the transport boundary. Keep cancellation distinct
-  from application failure. Avoid leaking untrusted upstream metadata.
+- Authenticate before reading a body. Carry verified identity in host-owned
+  context and allowlist transported metadata. TypeScript supplies fresh
+  `ContextValues` per request.
+- Enforce independent encoded unary and streaming byte limits. Check frame
+  sizes before allocating. Use one HTTP deadline across parsing and execution.
+- MCP uses the same registry. Accept one JSON-RPC message per HTTP request.
+  Keep SSE progress, final-result bounds, and cancellation scoped to the
+  originating response. Validate Origin, request metadata, and routing
+  headers at the host boundary.
+- Native gRPC retains every cardinality. Project unary and server-streaming
+  methods. Remote proxies register unary methods. Keep status mapping and
+  failure recovery at the boundary, and sanitize upstream metadata.
 
 ## Data contracts
 
-- `proto/invariant/data/v1/schema.proto` is the shared logical IR. The
-  compiler in `go/data` owns descriptor inference. Every language reads
-  the same SchemaBundle. Target renderers and ecosystem value bridges
-  consume that bundle.
-- A committed bundle is the evolution registry. Preserve numeric field
-  identities and storage names. Tombstone retired fields. Keep exact
-  migrations for supported historical versions. Refuse incompatible
-  presence, type, or refinement changes.
-- Preserve logical precision, presence, cardinality, and field IDs in
-  renderers. Diagnose representation limits. Validate annotated values at
-  the writer boundary. Deployment, keys, indexes, file layout, and
-  catalog operations belong to consumers. Lance uses the Arrow bridge.
-- CDC uses the typed CloudEvents envelope and exact value model defined
-  in [the CDC contract](docs/cdc.md). Keep connectors, offsets, and source
-  operation policy outside that model.
-- Consult the [data-schema reference](docs/data-schemas.md) before touching
-  refinements, evolution, or target mapping.
+- Compile annotated dataset descriptors in `go/data` into the SchemaBundle
+  defined in `proto/invariant/data/v1/schema.proto`. Renderers and language
+  bridges consume that bundle.
+- Commit the bundle as evolution state. Preserve field IDs, storage names,
+  tombstones, precision, presence, and exact migrations. Diagnose target
+  limits and validate annotated values at the writer boundary.
+- Keep deployment, file layout, and CDC source policy in consumers. LanceDB
+  uses Arrow. Keep PyArrow optional for Python RPC consumers.
 
-## Verification and release
+## Verification
 
-- Run `flox activate -- make validate` for the everyday gate. CI and releases use
-  `flox activate -- make validate-full` with uncached Go tests. Run
-  `make generate` refreshes committed generated output. Use
-  `make security` and `make integration` for the supply-chain and live
-  interoperability checks listed by `make help`.
-- Test behavior and observable boundaries. A portable feature needs
-  evidence in Go, Python, Rust, and TypeScript. Check `make parity`
-  while changing the matrix and `make parity-release` before tagging.
-  Keep language-specific host bridges and single build tools explicit.
-- Keep dependencies in ecosystem manifests and locks. Keep toolchains in
-  Flox. Bump the exact Go toolchain and `go.mod` together. Keep Arrow,
-  Parquet, and Iceberg dependencies behind the data boundary. Keep
-  PyArrow optional for Python RPC consumers.
-- Preserve the protobuf breaking gate. A deliberate 0.x wire break
-  requires an unreleased `### Breaking` entry and
-  `INVARIANT_ALLOW_PROTO_BREAK=1` through its release. Use the
-  [Makefile contract](MAKEFILE-CONTRACT.md) for tag guards.
-- Distribute Invariant packages from Git. Maintain one root `VERSION`
-  and one tag per release, including Rust codegen and TypeScript.
-  Keep the registry publication guards and clean Git install tests.
-  Validation floors and cache rules are defined in
-  [the Makefile contract](MAKEFILE-CONTRACT.md#the-gate).
+- Run `flox activate -- make validate`. CI and releases run
+  `flox activate -- make validate-full`. Preserve the trusted test floors.
+- Rebuild generated artifacts with `make generate`. Prove portable behavior in
+  Go, Python, Rust, and TypeScript. Run `make parity-release` before tagging.
+- Run `make audit` for dependency, Git-install, and integration checks. Keep
+  ecosystem locks current and the Go directive aligned with Flox.
+- Use one `VERSION` and one Git tag per release. A deliberate 0.x protobuf
+  break requires an unreleased `### Breaking` entry and
+  `INVARIANT_ALLOW_PROTO_BREAK=1` through its release.

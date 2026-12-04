@@ -1,31 +1,18 @@
 # Protobuf-derived data schemas
 
-Invariant treats protobuf as the only authored **logical** type contract. A
-`FileDescriptorSet` is compiled into a versioned `invariant.data.v1.SchemaBundle`,
-and target renderers derive Arrow, Parquet, Iceberg, PostgreSQL, or ClickHouse
-schemas from that bundle. Lance and LanceDB use the Arrow projection directly;
-there is no separate Lance logical schema.
+Author dataset types in protobuf. Compile a descriptor image into a
+versioned `invariant.data.v1.SchemaBundle`. Render target schemas from
+the bundle.
 
 ```text
-.proto + portable data annotations + source comments
-          |
-          v
-descriptor.binpb
-          |
-          v
-versioned SchemaBundle (committed evolution state, never hand-edited)
-     /          |          |          |             \
-  Arrow      Parquet    Iceberg    PostgreSQL    ClickHouse
-    |                                  |          declarations
-    v                                  v
-Lance SDK                        Atlas diff/migrate
+Protobuf → descriptor.binpb → SchemaBundle → Arrow, Parquet, Iceberg,
+                                             PostgreSQL, SQLite, ClickHouse
+                                         Arrow → Lance and LanceDB
 ```
 
-This is deliberately narrower than claiming that protobuf is a physical
-storage format. Protobuf defines value domains, presence, names, numeric field
-identity, nesting, lists, maps, enums, and comments. It does not define table
-partitioning, clustering, indexes, foreign keys, retention, catalog commits,
-or migration safety. Those remain deployment policy.
+The logical contract defines value types, field identity, presence, and
+documentation. Consumers choose partitioning, indexes, retention, catalog
+commits, and deployment policy. [SQLite projection](sqlite-schema.md)
 
 ## Why the generated bundle exists
 
@@ -71,9 +58,9 @@ use the emitted Arrow IPC artifact as evolution state.
 
 Arrow, Parquet, Iceberg, and ClickHouse artifacts each describe one dataset, so
 their commands require `--message` when a bundle contains multiple roots.
-PostgreSQL is a database desired state: `postgres` without `--message` emits
-every dataset table in deterministic source-message order. Its optional
-`--message` is the controlled single-table override.
+PostgreSQL and SQLite render database desired state. Without `--message`,
+`postgres` and `sqlite` emit every dataset table in deterministic
+source-message order. Use `--message` to select one table.
 
 ## Dataset roots
 

@@ -1,9 +1,8 @@
 # OpenAPI import
 
-`invariant-openapi` is a build-time migration tool for an existing OpenAPI
-contract. It produces deterministic proto3 source for review. After that review,
-the `.proto` file is the canonical contract; the importer is not a bidirectional
-synchronizer and does not run in an application process.
+Use `invariant-openapi` to turn a bundled OpenAPI document into
+reviewable proto3 source. After review, author contract changes in
+protobuf. Run the importer as a build-time tool.
 
 ## Usage
 
@@ -35,14 +34,10 @@ deps:
 Run `buf format`, `buf lint`, `buf build`, and the normal language generators
 before accepting the generated source.
 
-The repository fixture follows that exact boundary. `make generate` commits its
-reproducible descriptor image so CI can verify the exact fixture without an
-untracked prerequisite, and `make openapi-codegen-check` generates into a
-temporary directory and compiles the generated service surfaces for Go,
-Python, Rust, and TypeScript. A consuming application may instead build and
-package the descriptor in CI without tracking it. Language bindings and
-descriptor images remain derived build output rather than additional authored
-contracts.
+`make generate` refreshes the repository's checked-in fixtures.
+`make openapi-codegen-check` generates and compiles temporary bindings for
+Go, Python, Rust, and TypeScript. Applications can package their own
+descriptor and bindings together as build artifacts.
 
 ## Canonical mapping
 
@@ -92,9 +87,8 @@ format, and numeric-bound constraints become Protovalidate rules. Required
 scalar and message fields use explicit protobuf presence, Protovalidate
 presence, and `google.api.field_behavior = REQUIRED`. These annotations are
 portable in the generated contract. Invariant's validation interceptors enforce
-request messages where the language runtime supports Protovalidate; consult the
-feature-parity matrix for current runtime availability. Handler responses are
-not automatically validated.
+request messages where the runtime supports Protovalidate. The application
+owns response validation. [Runtime availability](feature-parity.md#capability-classes)
 
 Some apparently similar mappings are intentionally rejected:
 

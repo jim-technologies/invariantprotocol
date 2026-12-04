@@ -1,16 +1,16 @@
 # SQLite schema projection
 
-`invariant-schema sqlite --bundle schema.binpb` renders desired-state DDL for
-all datasets, or selects one with `--message`. The existing protobuf contract
-and derived SchemaBundle remain the logical authority. The command neither
-opens a database nor applies migrations. There is no new IR version, inferred
-key/index, hidden column, or runtime dependency on a database driver.
+Render database desired-state DDL from a compiled SchemaBundle. With no
+selector, the command emits every table. Use `--message` for one dataset.
+Plan keys, indexes, and migrations in the application that owns the database.
 
-The projection uses SQLite INTEGER, REAL, TEXT and BLOB with storage-class
-checks. Ordinary SQLite affinity still applies before checks; callers must bind
-the intended representation. In particular, never convert unsigned 64-bit or
-decimal values through a floating-point number before binding their text.
-This follows SQLite's documented [affinity rules](https://www.sqlite.org/datatype3.html).
+```sh
+invariant-schema sqlite --bundle schema.binpb
+```
+
+Bind the intended storage class because SQLite applies column affinity
+before checks. Bind unsigned 64-bit integers and decimals as canonical
+text to preserve precision. [SQLite column affinity](https://www.sqlite.org/datatype3.html)
 
 | Logical domain | Representation and checks |
 | --- | --- |
@@ -45,14 +45,7 @@ writer obligations. Diagnostics name every logical node and call out this
 widening, as well as temporal precision/range and floating-point limitations.
 SQL NULL and the JSON value `null` remain distinct.
 
-`make validate` exercises the renderer against the declared local SQLite CLI,
-including actual writes at integer boundaries, presence, oneofs, refinements,
-malformed JSON and rejected overflows. `make sqlite-integration` exercises the
-CLI through compiled bundle fixtures and persisted reopen using the Flox
-SQLite 3.54.0 build. Applications choose their own storage engine and version.
-
-This is an additive build tool available to all language consumers. Existing
-bundles, PostgreSQL/ClickHouse projections, deployed schemas and persisted data
-are unchanged. Before a consumer adopts the output, it must review these
-representations, keys/indexes and its own Atlas migration and rollback. Merely
-removing this unused projection requires no data rollback.
+The Go validation suite checks field constraints against the Flox SQLite
+CLI. `make sqlite-integration` compiles a bundle, applies its DDL, writes
+representative values, and reopens the database to verify the stored rows
+and integrity.

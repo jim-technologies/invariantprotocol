@@ -1,46 +1,26 @@
 # Canonical change data capture
 
-Invariant's CDC contract describes a captured change; it does not prescribe how
-the change is captured or delivered. The v1 full-image and Debezium profile
-uses an
-[`io.cloudevents.v1.CloudEvent`](../proto/io/cloudevents/v1/cloudevents.proto)
-whose `proto_data` contains an
-[`invariant.cdc.v1.ChangeRecord`](../proto/invariant/cdc/v1/change.proto) packed
-as `google.protobuf.Any`:
+An Invariant change record travels in the protobuf CloudEvents envelope.
+Capture, delivery, and storage policy belong to the source adapter or
+consumer. The envelope's `proto_data` packs the versioned record as
+`google.protobuf.Any`. [Envelope schema](../proto/io/cloudevents/v1/cloudevents.proto)
 
-```text
-io.cloudevents.v1.CloudEvent
-  required context + optional relationship context
-  `- proto_data: google.protobuf.Any
-       `- invariant.cdc.v1.ChangeRecord
-            operation + key/images + collection + schema + position + time
-```
+| Profile | Payload | Use |
+| --- | --- | --- |
+| [v1](../proto/invariant/cdc/v1/change.proto) | `invariant.cdc.v1.ChangeRecord` | Full images and the Debezium compatibility profile |
+| [v2](../proto/invariant/cdc/v2/change.proto) | `invariant.cdc.v2.ChangeRecord` | Explicit full or delta changes with the same exact value model |
 
-The [v2 dual-representation profile](#cdc-v2-full-and-delta-representations)
-uses the same CloudEvents envelope and exact value model while making
-`FullChange` and `DeltaChange` explicit alternatives. Its distinct protobuf
-package, Any URL, `dataschema`, and CloudEvents type allow v1 consumers to
-remain correct and unchanged.
+The v2 profile uses distinct protobuf, Any, `dataschema`, and CloudEvents
+type identities. The fixtures pin CloudEvents v1.0.2 and Debezium
+`3.6.1.Final`. [v2 semantics](#cdc-v2-full-and-delta-representations) · [CloudEvents protobuf format][ce-protobuf-format] · [Debezium fixture release][debezium-release]
 
-The envelope is the wire-compatible protobuf representation from the latest
-stable [CloudEvents v1.0.2 release][ce-release], including its
-[protobuf event format][ce-protobuf-format]. The Debezium compatibility profile
-and golden fixtures are pinned to the exact stable release
-[`3.6.1.Final`][debezium-release]. Neither specification makes a transport,
-broker, database, or connector part of the Invariant contract.
+Load one generated binding for `io.cloudevents.v1.CloudEvent` per process.
+Invariant's vendored schema preserves the upstream field numbers and
+protobuf identities. The Go package name controls distribution.
+[CloudEvents release][ce-release]
 
-Invariant vendors the upstream `cloudevents.proto` so its descriptor image and
-four-language generation remain reproducible from one Git revision. The public
-protobuf identity `io.cloudevents.v1.CloudEvent`, nested message identities,
-and every field number match upstream exactly. A language-specific
-`go_package` is distribution metadata, not a second wire contract or a fork of
-CloudEvents semantics. A process should load one generated binding for this
-protobuf identity: consumers may use an already compatible CloudEvents binding
-or Invariant's generated binding, but should not register both copies in one
-global protobuf registry.
-
-Normative words such as **must**, **must not**, **should**, and **may** in this
-document define the Invariant CDC profile.
+**Must**, **should**, and **may** below define requirements of the
+Invariant CDC profile.
 
 ## CloudEvents envelope
 
