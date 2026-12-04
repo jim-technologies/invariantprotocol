@@ -238,18 +238,11 @@ type jsonRPCError struct {
 }
 
 // parseMCPJSONRPC distinguishes malformed JSON from a syntactically valid
-// value that is not a JSON-RPC 2.0 request. It also accepts client responses,
-// which MCP transports may carry in either direction even though Invariant
-// does not currently initiate server-to-client requests.
+// value that is not a JSON-RPC 2.0 request. It also recognizes handshake-era
+// client responses for transports that accept them.
 func parseMCPJSONRPC(data []byte) (*jsonRPCRequest, bool, *jsonRPCResponse) {
 	if !utf8.Valid(data) || !json.Valid(data) {
-		var value any
-		err := json.Unmarshal(data, &value)
-		message := "Parse error"
-		if err != nil {
-			message += ": " + err.Error()
-		}
-		return nil, false, mcpErr(nil, -32700, message)
+		return nil, false, mcpErr(nil, -32700, "Parse error")
 	}
 
 	var fields map[string]json.RawMessage
@@ -283,10 +276,11 @@ func parseMCPJSONRPC(data []byte) (*jsonRPCRequest, bool, *jsonRPCResponse) {
 		return nil, true, nil
 	}
 
-	var req jsonRPCRequest
-	if err := json.Unmarshal(data, &req); err != nil {
+	method, validMethod := mcpJSONString(fields["method"])
+	if !validMethod {
 		return nil, false, mcpErr(nil, -32600, "Invalid Request")
 	}
+	req := jsonRPCRequest{JSONRPC: version, ID: rawID, Method: method, Params: fields["params"]}
 	if hasID && !validMCPID(rawID) {
 		return nil, false, mcpErr(nil, -32600, "Invalid Request")
 	}
@@ -300,11 +294,10 @@ func parseMCPJSONRPC(data []byte) (*jsonRPCRequest, bool, *jsonRPCResponse) {
 		}
 		return nil, false, mcpErr(req.ID, -32602, "Invalid params")
 	}
-	if req.Method == "tools/call" && !validMCPToolCallParams(fields["params"]) {
-		if !hasID {
-			return &req, false, nil
+	if req.Method == "tools/call" {
+		if _, _, ok := mcpToolCallParams(req.Params); !ok && hasID {
+			return nil, false, mcpErr(req.ID, -32602, "Invalid params")
 		}
-		return nil, false, mcpErr(req.ID, -32602, "Invalid params")
 	}
 	return &req, false, nil
 }
@@ -366,6 +359,16 @@ func mcpJSONObject(raw json.RawMessage) bool {
 	return len(raw) > 0 && raw[0] == '{'
 }
 
+func mcpJSONString(raw json.RawMessage) (string, bool) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || raw[0] != '"' {
+		return "", false
+	}
+	var value string
+	err := json.Unmarshal(raw, &value)
+	return value, err == nil
+}
+
 func validMCPError(raw json.RawMessage) bool {
 	if !mcpJSONObject(raw) {
 		return false
@@ -383,24 +386,14 @@ func validMCPError(raw json.RawMessage) bool {
 	return json.Unmarshal(message, &text) == nil
 }
 
-func validMCPToolCallParams(raw json.RawMessage) bool {
-	if !mcpJSONObject(raw) {
-		return false
-	}
+func mcpToolCallParams(raw json.RawMessage) (string, json.RawMessage, bool) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
-		return false
+		return "", nil, false
 	}
-	name, hasName := fields["name"]
-	if !hasName {
-		return false
-	}
-	var toolName string
-	if json.Unmarshal(name, &toolName) != nil {
-		return false
-	}
-	arguments, hasArguments := fields["arguments"]
-	return !hasArguments || mcpJSONObject(arguments)
+	name, validName := mcpJSONString(fields["name"])
+	arguments := fields["arguments"]
+	return name, arguments, validName && (arguments == nil || mcpJSONObject(arguments))
 }
 
 func validMCPInitializeParams(raw json.RawMessage) bool {
@@ -477,29 +470,26 @@ func (s *Server) toolsCall(
 	maxResponseBytes int64,
 	progress func(int) error,
 ) (*jsonRPCResponse, error) {
-	var p struct {
-		Name      string          `json:"name"`
-		Arguments json.RawMessage `json:"arguments"`
+	name, arguments, ok := mcpToolCallParams(rawParams)
+	if !ok {
+		return mcpErr(id, -32602, "Invalid params"), nil
 	}
-	if err := json.Unmarshal(rawParams, &p); err != nil {
-		return mcpErr(id, -32602, "Invalid params: "+err.Error()), nil //nolint:nilerr // JSON-RPC errors are successful dispatch results.
-	}
-	if len(p.Arguments) == 0 {
-		p.Arguments = json.RawMessage("{}")
+	if arguments == nil {
+		arguments = json.RawMessage("{}")
 	}
 
-	tool, ok := s.tools[p.Name]
+	tool, ok := s.tools[name]
 	if !ok {
-		return mcpErr(id, -32602, "Unknown tool: "+p.Name), nil
+		return mcpErr(id, -32602, "Unknown tool: "+name), nil
 	}
 
 	// Cancellation is wired up by run() before this goroutine started, so ctx
 	// already carries the per-request cancel.
 	if tool.ServerStreaming {
-		return s.toolsCallStream(ctx, id, tool, p.Arguments, maxResponseBytes, progress)
+		return s.toolsCallStream(ctx, id, tool, arguments, maxResponseBytes, progress)
 	}
 
-	text, err := s.invokeJSON(ctx, tool, p.Arguments)
+	text, err := s.invokeJSON(ctx, tool, arguments)
 	if err != nil {
 		payload := errorPayload(err)
 		return mcpOK(id, map[string]any{

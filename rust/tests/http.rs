@@ -790,7 +790,9 @@ async fn mcp_streamable_http_subset_enforces_current_transport_contract() {
     let client = reqwest::Client::new();
     let endpoint = format!("{url}/mcp");
 
-    assert_eq!(client.get(&endpoint).send().await.unwrap().status(), 405);
+    let get = client.get(&endpoint).send().await.unwrap();
+    assert_eq!(get.status(), 405);
+    assert_eq!(get.headers()["allow"], "POST");
     assert_eq!(
         client
             .get(&endpoint)
@@ -831,6 +833,8 @@ async fn mcp_streamable_http_subset_enforces_current_transport_contract() {
     for accept in [
         "application/json, text/event-stream;q=0",
         "application/json, text/event-stream;q=bogus",
+        "application/json, text/event-stream;q=NaN",
+        "application/json, text/event-stream;q=2",
     ] {
         assert_eq!(
             client
@@ -844,6 +848,23 @@ async fn mcp_streamable_http_subset_enforces_current_transport_contract() {
                 .status(),
             406
         );
+    }
+
+    for (name, value, status) in [
+        ("content-type", "application/json", 415),
+        ("mcp-protocol-version", "2025-11-25", 400),
+    ] {
+        let response = client
+            .post(&endpoint)
+            .header("accept", "application/json, text/event-stream")
+            .header("content-type", "application/json")
+            .header("mcp-protocol-version", "2025-11-25")
+            .header(name, value)
+            .json(&initialize)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{name}");
     }
 
     let response = client

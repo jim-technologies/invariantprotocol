@@ -676,11 +676,24 @@ describe.each(["node", "fetch"] as const)("%s host", (kind) => {
     expect((await mcp(host, INITIALIZE, { ...MCP_HEADERS, origin: "https://example.com" })).status).toBe(403);
     const get = await fetch(`${host.baseUrl}/mcp`);
     expect([get.status, get.headers.get("allow")]).toEqual([405, "POST"]);
-    expect((await mcp(host, INITIALIZE, { ...MCP_HEADERS, accept: "application/json" })).status).toBe(406);
-    expect((await mcp(host, INITIALIZE, { ...MCP_HEADERS, "content-type": "text/plain" })).status).toBe(415);
+    for (const accept of [
+      "application/json",
+      "application/json, text/event-stream;q=NaN",
+      "application/json, text/event-stream;q=2",
+    ]) {
+      expect((await mcp(host, INITIALIZE, { ...MCP_HEADERS, accept })).status).toBe(406);
+    }
+    for (const contentType of ["text/plain", "application/json; charset=utf-8, text/plain"]) {
+      expect((await mcp(host, INITIALIZE, { ...MCP_HEADERS, "content-type": contentType })).status).toBe(415);
+    }
+    const duplicateVersion = { ...MCP_HEADERS, "mcp-protocol-version": "2025-11-25, 2025-11-25" };
+    expect((await mcp(host, INITIALIZE, duplicateVersion)).status).toBe(400);
     const unsupported = { ...MCP_HEADERS, "mcp-protocol-version": "2024-11-05" };
     expect((await mcp(host, { jsonrpc: "2.0", id: 4, method: "ping" }, unsupported)).status).toBe(400);
-    expect(await (await mcp(host, "{")).json()).toMatchObject({ id: null, error: { code: -32700 } });
+    expect(await (await mcp(host, "sensitive request fragment")).json()).toMatchObject({
+      id: null,
+      error: { code: -32700, message: "Parse error" },
+    });
     expect(await (await mcp(host, [])).json()).toMatchObject({ id: null, error: { code: -32600 } });
   });
 

@@ -107,28 +107,23 @@ async fn mcp_http_handler(State(server): State<Arc<Server>>, mut req: Request) -
         return (StatusCode::FORBIDDEN, "").into_response();
     }
     if req.method() != Method::POST {
-        return (StatusCode::METHOD_NOT_ALLOWED, "").into_response();
+        return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response();
     }
     if !accepts_media_type(req.headers(), CONTENT_TYPE_JSON)
         || !accepts_media_type(req.headers(), "text/event-stream")
     {
         return (StatusCode::NOT_ACCEPTABLE, "").into_response();
     }
+    let mut content_types = req.headers().get_all(header::CONTENT_TYPE).iter();
     if !matches_ct(
-        req.headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok()),
+        content_types.next().and_then(|value| value.to_str().ok()),
         CONTENT_TYPE_JSON,
-    ) {
+    ) || content_types.next().is_some()
+    {
         return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "").into_response();
     }
     let max_response_bytes = server.max_unary_response_bytes();
     let headers = req.headers().clone();
-    let protocol_version = headers
-        .get("mcp-protocol-version")
-        .and_then(|value| value.to_str().ok())
-        .map(str::trim)
-        .map(str::to_string);
     let timeout = match parse_connect_timeout(&headers) {
         Ok(timeout) => timeout,
         Err(status) => return error_response_with_limit(&status, max_response_bytes),
@@ -147,11 +142,11 @@ async fn mcp_http_handler(State(server): State<Arc<Server>>, mut req: Request) -
     };
     let msg: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
-        Err(e) => {
+        Err(_) => {
             let resp = serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": null,
-                "error": {"code": -32700, "message": format!("Parse error: {e}")},
+                "error": {"code": -32700, "message": "Parse error"},
             });
             if let Some(status) = projection_deadline_error(&projection) {
                 return error_response_with_limit(&status, max_response_bytes);
@@ -190,12 +185,11 @@ async fn mcp_http_handler(State(server): State<Arc<Server>>, mut req: Request) -
         }
         (modern_mcp::VERSION, fields)
     } else {
-        let initialize = method == "initialize";
-        let version_valid = matches!(
-            (initialize, protocol_version.as_deref()),
-            (true, None | Some(mcp::MCP_PROTOCOL_VERSION))
-                | (false, Some(mcp::MCP_PROTOCOL_VERSION))
-        );
+        let mut versions = headers.get_all("mcp-protocol-version").iter();
+        let version_valid = match versions.next() {
+            None => method == "initialize",
+            Some(version) => version == mcp::MCP_PROTOCOL_VERSION && versions.next().is_none(),
+        };
         if !version_valid {
             if let Some(status) = projection_deadline_error(&projection) {
                 return error_response_with_limit(&status, max_response_bytes);
@@ -395,7 +389,7 @@ fn accepts_media_type(headers: &HeaderMap, expected: &str) -> bool {
                         || value
                             .trim()
                             .parse::<f32>()
-                            .is_ok_and(|quality| quality > 0.0)
+                            .is_ok_and(|quality| quality > 0.0 && quality <= 1.0)
                 })
             })
         })

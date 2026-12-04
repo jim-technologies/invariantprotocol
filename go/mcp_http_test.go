@@ -351,7 +351,12 @@ func TestMCPHTTPTransportHeaders(t *testing.T) {
 	toolsList := []byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
 
 	t.Run("requires both accepted response types", func(t *testing.T) {
-		for _, accept := range []string{"", "application/json", "text/event-stream", "application/json, text/event-stream;q=0"} {
+		for _, accept := range []string{
+			"", "application/json", "text/event-stream",
+			"application/json, text/event-stream;q=0",
+			"application/json, text/event-stream;q=NaN",
+			"application/json, text/event-stream;q=2",
+		} {
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/mcp", bytes.NewReader(initialize))
 			require.NoError(t, err)
 			req.Header.Set("Content-Type", "application/json")
@@ -402,11 +407,34 @@ func TestMCPHTTPTransportHeaders(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
 
-	t.Run("GET is unavailable without SSE", func(t *testing.T) {
+	t.Run("rejects repeated singleton headers", func(t *testing.T) {
+		for _, tc := range []struct {
+			header string
+			value  string
+			status int
+		}{
+			{"Content-Type", "application/json", http.StatusUnsupportedMediaType},
+			{"MCP-Protocol-Version", mcpProtocolVersion, http.StatusBadRequest},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/mcp", bytes.NewReader(initialize))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("MCP-Protocol-Version", mcpProtocolVersion)
+			req.Header.Add(tc.header, tc.value)
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			assert.Equal(t, tc.status, resp.StatusCode, "header: %s", tc.header)
+		}
+	})
+
+	t.Run("only allows POST", func(t *testing.T) {
 		resp, err := http.Get(ts.URL + "/mcp") //nolint:noctx // Test-only one-shot request.
 		require.NoError(t, err)
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
+		assert.Equal(t, http.MethodPost, resp.Header.Get("Allow"))
 	})
 }
 

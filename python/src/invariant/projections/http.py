@@ -127,8 +127,8 @@ def build_asgi_app(server: Server):
             if "origin" in headers:
                 await _send_status(send, 403)
                 return
-            # The optional SSE receive stream is intentionally not offered.
-            await _send_status(send, 405)
+            # The optional SSE receive stream is not offered.
+            await _send_status(send, 405, extra_headers=((b"allow", b"POST"),))
             return
 
         route = routes.get(path)
@@ -931,7 +931,8 @@ async def _serve_mcp_http(
     if not _accepts_mcp_response_types(",".join(headers.values_for("accept"))):
         await _send_status(send, 406)
         return
-    if not _match_content_type(headers.get("content-type", ""), "application/json"):
+    content_types = headers.values_for("content-type")
+    if len(content_types) != 1 or not _match_content_type(content_types[0], "application/json"):
         await _send_status(send, 415)
         return
 
@@ -948,13 +949,13 @@ async def _serve_mcp_http(
             _raise_if_deadline_expired(context, timeout)
             try:
                 msg = _parse_json(body)
-            except ValueError as error:
+            except ValueError:
                 return (
                     "json",
                     {
                         "jsonrpc": "2.0",
                         "id": None,
-                        "error": {"code": -32700, "message": f"Parse error: {error}"},
+                        "error": {"code": -32700, "message": "Parse error"},
                     },
                 )
 
@@ -970,11 +971,9 @@ async def _serve_mcp_http(
                     return "modern_reply", immediate
                 response_limit = max(1, response_limit - modern_result_overhead(result_fields))
             else:
-                protocol_version = headers.get("mcp-protocol-version", "")
-                method = msg.get("method")
-                if (method == "initialize" and protocol_version not in ("", _PROTOCOL_VERSION)) or (
-                    method != "initialize" and protocol_version != _PROTOCOL_VERSION
-                ):
+                versions = headers.values_for("mcp-protocol-version")
+                initial_without_version = msg.get("method") == "initialize" and not versions
+                if not initial_without_version and (len(versions) != 1 or versions[0] != _PROTOCOL_VERSION):
                     return "status", 400
 
                 if _is_client_response(msg) or "id" not in msg:
@@ -1157,7 +1156,7 @@ def _accepts_mcp_response_types(value: str) -> bool:
         }
         if "q" in parameters:
             try:
-                if float(parameters["q"]) <= 0:
+                if not 0 < float(parameters["q"]) <= 1:
                     continue
             except ValueError:
                 continue

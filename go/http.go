@@ -108,6 +108,7 @@ func (s *Server) HTTPHandler() http.Handler {
 			}
 			// This projection intentionally does not offer the optional SSE
 			// receive stream used by GET in the full Streamable HTTP transport.
+			w.Header().Set("Allow", http.MethodPost)
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		case r.Method == http.MethodPost:
 			entry, ok := entries[r.URL.Path]
@@ -366,7 +367,7 @@ func (s *Server) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || !strings.EqualFold(contentType, jsonContentType) {
+	if err != nil || len(r.Header.Values("Content-Type")) != 1 || !strings.EqualFold(contentType, jsonContentType) {
 		http.Error(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
 		return
 	}
@@ -406,7 +407,7 @@ func (s *Server) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 	responseLimit := s.httpMaxUnaryResponse
 	var resultFields map[string]any
 	if modern := modernMCPHTTP(r.Header, req); modern != nil {
-		if code, response := modern.immediateReply(r.Header, body, req); response != nil {
+		if code, response := modern.immediateReply(r.Header, req); response != nil {
 			if response.Result != nil {
 				addMCPResultFields(response, modernMCPResultFields(req.Method))
 			}
@@ -423,9 +424,9 @@ func (s *Server) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 		if req != nil {
 			method = req.Method
 		}
-		protocolVersion := r.Header.Get(mcpVersionHeader)
-		if (method == "initialize" && protocolVersion != "" && protocolVersion != mcpProtocolVersion) ||
-			(method != "initialize" && protocolVersion != mcpProtocolVersion) {
+		protocolVersion, versionOK := singleMCPRequestHeader(r.Header, mcpVersionHeader)
+		initialWithoutVersion := method == "initialize" && !httpHeaderPresent(r.Header, mcpVersionHeader)
+		if !initialWithoutVersion && (!versionOK || protocolVersion != mcpProtocolVersion) {
 			http.Error(w, "unsupported or missing MCP-Protocol-Version", http.StatusBadRequest)
 			return
 		}
@@ -481,7 +482,7 @@ func acceptsMCPResponseTypes(accept string) bool {
 		}
 		if quality, ok := params["q"]; ok {
 			weight, parseErr := strconv.ParseFloat(quality, 64)
-			if parseErr != nil || weight <= 0 {
+			if parseErr != nil || !(weight > 0 && weight <= 1) {
 				continue
 			}
 		}

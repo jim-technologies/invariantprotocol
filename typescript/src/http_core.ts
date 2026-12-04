@@ -250,7 +250,8 @@ async function serveMcp(
       maxResponseBytes,
     );
   }
-  if (!matchesContentType(request.header.get("content-type"), "application/json")) {
+  const contentType = request.header.get("content-type");
+  if (contentType?.includes(",") || !matchesContentType(contentType, "application/json")) {
     return jsonResponse(415, { error: "Content-Type must be application/json." }, maxResponseBytes);
   }
 
@@ -282,14 +283,14 @@ async function serveMcp(
     let msg: unknown;
     try {
       msg = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
-    } catch (e) {
+    } catch {
       assertAbsoluteDeadline(deadlineAt, cancellation.signal, expireDeadline);
       return jsonResponse(
         200,
         {
           jsonrpc: "2.0",
           id: null,
-          error: { code: -32700, message: `Parse error: ${String(e)}` },
+          error: { code: -32700, message: "Parse error" },
         },
         maxResponseBytes,
       );
@@ -813,10 +814,10 @@ function acceptsMcpResponse(value: string | null): boolean {
   const mediaTypes = new Set<string>();
   for (const part of value.split(",")) {
     const [rawType, ...parameters] = part.split(";");
-    const quality = parameters.find((parameter) => parameter.trim().toLowerCase().startsWith("q="));
+    const quality = parameters.find((parameter) => /^\s*q\s*=/i.test(parameter));
     if (quality !== undefined) {
-      const value = Number(quality.slice(quality.indexOf("=") + 1).trim());
-      if (!Number.isFinite(value) || value <= 0) {
+      const weight = Number(quality.slice(quality.indexOf("=") + 1).trim());
+      if (!(weight > 0 && weight <= 1)) {
         continue;
       }
     }

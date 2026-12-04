@@ -927,7 +927,14 @@ async def test_mcp_http_transport_headers_and_get(stream_server):
     tools_list = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
     try:
         async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
-            for accept in ("", "application/json", "text/event-stream", "application/json, text/event-stream;q=0"):
+            for accept in (
+                "",
+                "application/json",
+                "text/event-stream",
+                "application/json, text/event-stream;q=0",
+                "application/json, text/event-stream;q=NaN",
+                "application/json, text/event-stream;q=2",
+            ):
                 response = await client.post("/mcp", json=initialize, headers={"Accept": accept})
                 assert response.status_code == 406
 
@@ -966,8 +973,17 @@ async def test_mcp_http_transport_headers_and_get(stream_server):
             )
             assert unsupported_initialize.status_code == 400
 
+            for name, value, status in (
+                ("Content-Type", "application/json", 415),
+                ("MCP-Protocol-Version", _MCP_HEADERS["MCP-Protocol-Version"], 400),
+            ):
+                headers = [*_MCP_HEADERS.items(), ("Content-Type", "application/json"), (name, value)]
+                response = await client.post("/mcp", json=initialize, headers=headers)
+                assert response.status_code == status
+
             get_response = await client.get("/mcp")
             assert get_response.status_code == 405
+            assert get_response.headers["allow"] == "POST"
     finally:
         await stream_server._stop_http()
 

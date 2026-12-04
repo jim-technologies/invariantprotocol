@@ -1,7 +1,6 @@
 package invariant
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"maps"
@@ -42,7 +41,7 @@ func modernMCPHTTP(headers http.Header, req *jsonRPCRequest) *mcpModernHTTP {
 	return nil
 }
 
-func (p *mcpModernHTTP) immediateReply(headers http.Header, raw []byte, req *jsonRPCRequest) (int, *jsonRPCResponse) {
+func (p *mcpModernHTTP) immediateReply(headers http.Header, req *jsonRPCRequest) (int, *jsonRPCResponse) {
 	if req == nil || req.ID == nil {
 		return http.StatusBadRequest, mcpErr(nil, -32600, "Expected an MCP request")
 	}
@@ -57,14 +56,8 @@ func (p *mcpModernHTTP) immediateReply(headers http.Header, raw []byte, req *jso
 		return http.StatusBadRequest, response
 	}
 
-	// The portable JSON-RPC decoder predates mirrored routing and Go accepts
-	// case aliases when decoding structs. Validate exact body field names and
-	// ensure that the dispatch path resolved the same method, params and name.
-	var body map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &body)
-	bodyMethod, validMethod := mcpJSONString(body["method"])
 	method, ok := singleMCPRequestHeader(headers, mcpMethodHeader)
-	if !ok || !validMethod || method != bodyMethod || method != req.Method || !bytes.Equal(body["params"], req.Params) {
+	if !ok || method != req.Method {
 		return http.StatusBadRequest, mcpErr(req.ID, -32020, "Invalid Mcp-Method header")
 	}
 	var nameField string
@@ -74,7 +67,7 @@ func (p *mcpModernHTTP) immediateReply(headers http.Header, raw []byte, req *jso
 	case "resources/read":
 		nameField = "uri"
 	}
-	if nameField != "" && !p.validName(headers, req, nameField) {
+	if nameField != "" && !p.validName(headers, nameField) {
 		return http.StatusBadRequest, mcpErr(req.ID, -32020, "Invalid Mcp-Name header")
 	}
 
@@ -97,7 +90,7 @@ func (p *mcpModernHTTP) immediateReply(headers http.Header, raw []byte, req *jso
 	}
 }
 
-func (p *mcpModernHTTP) validName(headers http.Header, req *jsonRPCRequest, field string) bool {
+func (p *mcpModernHTTP) validName(headers http.Header, field string) bool {
 	name, ok := singleMCPRequestHeader(headers, mcpNameHeader)
 	if !ok {
 		return false
@@ -111,16 +104,7 @@ func (p *mcpModernHTTP) validName(headers http.Header, req *jsonRPCRequest, fiel
 		name = string(decoded)
 	}
 	bodyName, ok := mcpJSONString(p.params[field])
-	if !ok || bodyName != name {
-		return false
-	}
-	if req.Method == "tools/call" {
-		var toolCall struct {
-			Name string `json:"name"`
-		}
-		return json.Unmarshal(req.Params, &toolCall) == nil && toolCall.Name == name
-	}
-	return true
+	return ok && bodyName == name
 }
 
 func singleMCPRequestHeader(headers http.Header, key string) (string, bool) {
@@ -134,15 +118,6 @@ func singleMCPRequestHeader(headers http.Header, key string) (string, bool) {
 		}
 	}
 	return values[0], true
-}
-
-func mcpJSONString(raw json.RawMessage) (string, bool) {
-	if len(raw) == 0 || raw[0] != '"' {
-		return "", false
-	}
-	var value string
-	err := json.Unmarshal(raw, &value)
-	return value, err == nil
 }
 
 func validMCPClientInfo(raw json.RawMessage) bool {

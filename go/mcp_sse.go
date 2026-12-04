@@ -30,15 +30,11 @@ func newMCPHTTPStream(w http.ResponseWriter, req *jsonRPCRequest, maxBytes int64
 	if _, ok := w.(http.Flusher); !ok {
 		return nil
 	}
-	var params struct {
-		Meta struct {
-			Token json.RawMessage `json:"progressToken"`
-		} `json:"_meta"`
-	}
-	if json.Unmarshal(req.Params, &params) != nil || len(params.Meta.Token) > mcpMaxProgressTokenBytes {
-		return nil
-	}
-	if !validMCPID(params.Meta.Token) {
+	var params, metadata map[string]json.RawMessage
+	_ = json.Unmarshal(req.Params, &params)
+	_ = json.Unmarshal(params["_meta"], &metadata)
+	token := metadata["progressToken"]
+	if len(token) > mcpMaxProgressTokenBytes || !validMCPID(token) {
 		return nil
 	}
 	fallback, err := json.Marshal(mcpErr(req.ID, -32603, "MCP response failed"))
@@ -48,7 +44,7 @@ func newMCPHTTPStream(w http.ResponseWriter, req *jsonRPCRequest, maxBytes int64
 	return &mcpHTTPStream{
 		writer:   w,
 		control:  http.NewResponseController(w),
-		token:    params.Meta.Token,
+		token:    token,
 		fallback: fallback,
 		maxBytes: maxBytes,
 	}

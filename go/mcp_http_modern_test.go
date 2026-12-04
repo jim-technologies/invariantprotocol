@@ -94,10 +94,11 @@ func TestMCPModernHTTPDiscoveryAndHeaderValidation(t *testing.T) {
 	failure := post(duplicate, call, http.StatusBadRequest)
 	assert.InDelta(t, -32020, failure["error"].(map[string]any)["code"], 0)
 
-	alias := modernMCPTestBody(t, method, mcpModernVersion, map[string]any{"name": tool})
-	alias = bytes.Replace(alias, []byte(`"name":"`+tool+`"`), []byte(`"name":"`+tool+`","Name":"other"`), 1)
-	failure = post(modernMCPTestHeaders(method, tool, mcpModernVersion), alias, http.StatusBadRequest)
-	assert.InDelta(t, -32020, failure["error"].(map[string]any)["code"], 0)
+	aliased := bytes.TrimSuffix(call, []byte("}"))
+	aliased = append(aliased, []byte(`,"ID":99,"Method":"ping","Params":{"name":"other"}}`)...)
+	aliased = bytes.Replace(aliased, []byte(`"name":"`+tool+`"`), []byte(`"name":"`+tool+`","Name":"other","Arguments":{"name":"Eve"}`), 1)
+	canonical := post(modernMCPTestHeaders(method, tool, mcpModernVersion), aliased, http.StatusOK)
+	assert.Equal(t, good, canonical)
 
 	missingCapability := modernMCPTestBody(t, "tools/list", mcpModernVersion, map[string]any{
 		"_meta": map[string]any{mcpVersionMeta: mcpModernVersion},
