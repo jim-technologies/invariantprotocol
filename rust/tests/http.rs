@@ -1109,6 +1109,338 @@ async fn mcp_http_bounds_server_stream_collection_before_handler_completion() {
     task.abort();
 }
 
+const MODERN_MCP_VERSION: &str = "2026-07-28";
+const MCP_VERSION_META: &str = "io.modelcontextprotocol/protocolVersion";
+const MCP_CAPABILITIES_META: &str = "io.modelcontextprotocol/clientCapabilities";
+
+#[tokio::test]
+async fn mcp_http_modern_discover_and_route_mirrors_are_validated() {
+    use base64::Engine;
+
+    let (url, task) = start_http(registered_server(TestGreetService::default())).await;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let request = |method: &str, version: &str| {
+        client
+            .post(format!("{url}/mcp"))
+            .header("accept", "application/json")
+            .header("accept", "text/event-stream")
+            .header("mcp-protocol-version", version)
+            .header("mcp-method", method)
+    };
+    let body = |method: &str, version: &str| {
+        json!({
+            "jsonrpc": "2.0", "id": 3, "method": method,
+            "params": {"_meta": {MCP_VERSION_META: version, MCP_CAPABILITIES_META: {}}},
+        })
+    };
+
+    let discover = request("server/discover", MODERN_MCP_VERSION)
+        .json(&body("server/discover", MODERN_MCP_VERSION))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(discover.status(), 200);
+    let discover: serde_json::Value = discover.json().await.unwrap();
+    let result = &discover["result"];
+    assert_eq!(
+        result["supportedVersions"],
+        json!([MODERN_MCP_VERSION, "2025-11-25"])
+    );
+    assert_eq!(result["resultType"], "complete");
+    assert_eq!(result["cacheScope"], "private");
+    assert_eq!(result["ttlMs"], 0);
+    assert_eq!(
+        result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "invariant-protocol"
+    );
+
+    let catalog = request("tools/list", MODERN_MCP_VERSION)
+        .json(&body("tools/list", MODERN_MCP_VERSION))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(catalog.status(), 200);
+    let catalog: serde_json::Value = catalog.json().await.unwrap();
+    assert_eq!(catalog["result"]["cacheScope"], "private");
+    assert!(!catalog["result"]["tools"].as_array().unwrap().is_empty());
+
+    const TOOL: &str = "greet.v1.GreetService.Greet";
+    let mut call = body("tools/call", MODERN_MCP_VERSION);
+    call["params"]["name"] = json!(TOOL);
+    call["params"]["arguments"] = json!({"name": "Ada"});
+    let encoded_name = format!(
+        "=?base64?{}?=",
+        base64::engine::general_purpose::STANDARD.encode(TOOL)
+    );
+    let valid = request("tools/call", MODERN_MCP_VERSION)
+        .header("mcp-name", &encoded_name)
+        .json(&call)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(valid.status(), 200);
+    let valid: serde_json::Value = valid.json().await.unwrap();
+    assert_eq!(valid["result"]["resultType"], "complete");
+    assert!(
+        valid["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Hi Ada")
+    );
+
+    for request in [
+        request("tools/list", MODERN_MCP_VERSION).header("mcp-name", TOOL),
+        request("tools/call", MODERN_MCP_VERSION),
+        request("tools/call", MODERN_MCP_VERSION).header("mcp-name", "=?base64?%?="),
+        request("tools/call", MODERN_MCP_VERSION)
+            .header("mcp-name", TOOL)
+            .header("mcp-name", "other"),
+        request("tools/call", "2025-11-25").header("mcp-name", TOOL),
+    ] {
+        let rejected = request.json(&call).send().await.unwrap();
+        assert_eq!(rejected.status(), 400);
+        let rejected: serde_json::Value = rejected.json().await.unwrap();
+        assert_eq!(rejected["error"]["code"], -32020);
+    }
+
+    let mut no_caps = body("tools/list", MODERN_MCP_VERSION);
+    no_caps["params"]["_meta"] = json!({MCP_VERSION_META: MODERN_MCP_VERSION});
+    let no_caps = request("tools/list", MODERN_MCP_VERSION)
+        .json(&no_caps)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_caps.status(), 400);
+    assert_eq!(
+        no_caps.json::<serde_json::Value>().await.unwrap()["error"]["code"],
+        -32602
+    );
+    let unsupported = request("server/discover", "2099-01-01")
+        .json(&body("server/discover", "2099-01-01"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unsupported.status(), 400);
+    assert_eq!(
+        unsupported.json::<serde_json::Value>().await.unwrap()["error"]["code"],
+        -32022
+    );
+    let unknown = request("ping", MODERN_MCP_VERSION)
+        .json(&body("ping", MODERN_MCP_VERSION))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), 404);
+    assert_eq!(
+        unknown.json::<serde_json::Value>().await.unwrap()["error"]["code"],
+        -32601
+    );
+    task.abort();
+}
+
+fn mcp_sse_call(client: &reqwest::Client, url: &str, version: &str) -> reqwest::RequestBuilder {
+    const TOOL: &str = "greet.v1.GreetService.StreamGreet";
+    let mut meta = json!({"progressToken": "progress\nwith newline"});
+    let mut request = client
+        .post(format!("{url}/mcp"))
+        .header("accept", "application/json, text/event-stream")
+        .header("mcp-protocol-version", version);
+    if version == MODERN_MCP_VERSION {
+        request = request
+            .header("mcp-method", "tools/call")
+            .header("mcp-name", TOOL);
+        meta[MCP_VERSION_META] = json!(version);
+        meta[MCP_CAPABILITIES_META] = json!({});
+    }
+    request.json(&json!({
+        "jsonrpc": "2.0",
+        "id": "stream-1",
+        "method": "tools/call",
+        "params": {
+            "name": TOOL,
+            "arguments": {"count": 30},
+            "_meta": meta,
+        }
+    }))
+}
+
+async fn mcp_sse_read(
+    response: &mut reqwest::Response,
+    pending: &mut Vec<u8>,
+) -> serde_json::Value {
+    let end = loop {
+        if let Some(index) = pending.windows(2).position(|bytes| bytes == b"\n\n") {
+            break index;
+        }
+        let chunk = response
+            .chunk()
+            .await
+            .unwrap()
+            .expect("truncated SSE event");
+        pending.extend_from_slice(&chunk);
+    };
+    let event = pending.drain(..end + 2).collect::<Vec<_>>();
+    let payload = event.strip_prefix(b"event: message\ndata: ").unwrap();
+    let payload = payload.strip_suffix(b"\n\n").unwrap();
+    assert!(!payload.contains(&b'\n'), "embedded newline in SSE data");
+    serde_json::from_slice(payload).unwrap()
+}
+
+struct StreamDropSignal(Arc<tokio::sync::Notify>);
+
+impl Drop for StreamDropSignal {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
+#[tokio::test]
+async fn mcp_http_sse_streams_before_completion_and_scopes_cancellation() {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    for (version, conclusion) in [
+        ("2025-11-25", "success"),
+        ("2025-11-25", "disconnect"),
+        ("2025-11-25", "deadline"),
+        (MODERN_MCP_VERSION, "success"),
+        (MODERN_MCP_VERSION, "disconnect"),
+        (MODERN_MCP_VERSION, "deadline"),
+    ] {
+        let proceed = Arc::new(tokio::sync::Notify::new());
+        let dropped = Arc::new(tokio::sync::Notify::new());
+        let (context_sender, mut context_receiver) = tokio::sync::mpsc::channel(1);
+        let service = TestGreetService::default().with_stream({
+            let proceed = proceed.clone();
+            let dropped = dropped.clone();
+            move |request| {
+                let projection = request.extensions().get::<ProjectionContext>().unwrap().clone();
+                context_sender.try_send(projection).unwrap();
+                let proceed = proceed.clone();
+                let dropped = dropped.clone();
+                async move {
+                    let stream = async_stream::stream! {
+                        let _observe_drop = StreamDropSignal(dropped);
+                        yield Ok(greet::GreetResponse { message: "first\nvalue".into(), ..Default::default() });
+                        proceed.notified().await;
+                        yield Ok(greet::GreetResponse { message: "second".into(), ..Default::default() });
+                    };
+                    Ok(Response::new(Box::pin(stream) as BoxResponseStream<_>))
+                }
+            }
+        });
+        let (url, task) = start_http(registered_server(service)).await;
+        let mut request = mcp_sse_call(&client, &url, version);
+        if conclusion == "deadline" {
+            request = request.header("connect-timeout-ms", "500");
+        }
+        let mut response = request.send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+        assert_eq!(response.headers()["mcp-protocol-version"], version);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert!(!response.headers().contains_key("mcp-session-id"));
+        let mut pending = Vec::new();
+        assert_eq!(
+            mcp_sse_read(&mut response, &mut pending).await,
+            json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/progress",
+                "params": {"progressToken": "progress\nwith newline", "progress": 1},
+            }),
+        );
+        let context = context_receiver.try_recv().unwrap();
+        if conclusion == "disconnect" {
+            drop(response);
+            tokio::time::timeout(Duration::from_secs(5), context.cancelled())
+                .await
+                .expect("request context was not cancelled after the client disconnected");
+        } else {
+            if conclusion == "success" {
+                proceed.notify_one();
+            }
+            let mut terminal = mcp_sse_read(&mut response, &mut pending).await;
+            if terminal["method"] == "notifications/progress" {
+                assert_eq!(terminal["params"]["progress"], 2);
+                terminal = mcp_sse_read(&mut response, &mut pending).await;
+            }
+            assert_eq!(terminal["id"], "stream-1");
+            if version == MODERN_MCP_VERSION {
+                assert_eq!(terminal["result"]["resultType"], "complete");
+            } else {
+                assert!(terminal["result"].get("resultType").is_none());
+            }
+            if conclusion == "success" {
+                let content = terminal["result"]["content"].as_array().unwrap();
+                assert_eq!(content.len(), 2);
+                for (chunk, expected) in content.iter().zip(["first\nvalue", "second"]) {
+                    let output: serde_json::Value =
+                        serde_json::from_str(chunk["text"].as_str().unwrap()).unwrap();
+                    assert_eq!(output["message"], expected);
+                }
+            } else {
+                assert_eq!(terminal["result"]["isError"], true);
+                assert_eq!(terminal["result"]["error"]["code"], "deadline_exceeded");
+                assert!(context.is_cancelled());
+            }
+            assert!(pending.is_empty());
+            assert!(response.chunk().await.unwrap().is_none());
+        }
+        tokio::time::timeout(Duration::from_secs(5), dropped.notified())
+            .await
+            .expect("application stream stayed alive after request termination");
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn mcp_http_sse_preserves_the_response_limit_for_immediately_ready_tools() {
+    let produced = Arc::new(AtomicUsize::new(0));
+    let service = TestGreetService::default().with_stream({
+        let produced = produced.clone();
+        move |request| {
+            let produced = produced.clone();
+            async move {
+                let stream = async_stream::stream! {
+                    for _ in 0..request.into_inner().count {
+                        produced.fetch_add(1, Ordering::Relaxed);
+                        yield Ok(greet::GreetResponse { message: "x".repeat(64), ..Default::default() });
+                    }
+                };
+                Ok(Response::new(Box::pin(stream) as BoxResponseStream<_>))
+            }
+        }
+    });
+    let server = registered_server(service);
+    server.set_max_unary_response_bytes(256).unwrap();
+    let (url, task) = start_http(server).await;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let mut response = mcp_sse_call(&client, &url, "2025-11-25")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
+    let mut pending = Vec::new();
+    assert_eq!(
+        mcp_sse_read(&mut response, &mut pending).await["params"]["progress"],
+        1
+    );
+    let terminal = mcp_sse_read(&mut response, &mut pending).await;
+    assert_eq!(terminal["id"], "stream-1");
+    assert_eq!(terminal["result"]["error"]["code"], "resource_exhausted");
+    assert!(produced.load(Ordering::Relaxed) < 30);
+    assert!(response.chunk().await.unwrap().is_none());
+    task.abort();
+}
+
 #[tokio::test]
 async fn mcp_http_transport_timeout_is_a_bounded_connect_error() {
     let service = TestGreetService::default().with_greet(|_| async {

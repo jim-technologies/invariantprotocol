@@ -151,7 +151,7 @@
     {
       "id": "mcp_stdio_and_http",
       "kind": "core",
-      "description": "Expose the same tools through the non-SSE MCP 2025-11-25 JSON-RPC contract over stdio and POST /mcp, with notifications on both, cancellation notifications for in-flight stdio calls, and cancellation/deadlines scoped to each stateless HTTP request.",
+      "description": "Expose the same tools through the buffered MCP 2025-11-25 JSON-RPC baseline over stdio and POST /mcp, with notifications on both, cancellation notifications for in-flight stdio calls, and cancellation/deadlines scoped to each stateless HTTP request.",
       "api": {
         "go": "MCP / HTTPHandler",
         "python": "serve_projections(mcp=True) / asgi_app",
@@ -169,6 +169,42 @@
           "rust/tests/streaming.rs"
         ],
         "typescript": ["typescript/tests/semantics.test.ts", "typescript/tests/http_hosts.test.ts"]
+      }
+    },
+    {
+      "id": "mcp_http_progress_sse",
+      "kind": "core",
+      "description": "Stream request-scoped MCP 2025-11-25 progress and a bounded terminal JSON-RPC response over POST /mcp when an opted-in server-streaming tool emits data. Closing the response cancels work for that request.",
+      "api": {
+        "go": "HTTPHandler",
+        "python": "asgi_app",
+        "rust": "http_router",
+        "typescript": "httpHandler / fetchHandler"
+      },
+      "support": {"go": "supported", "python": "supported", "rust": "supported", "typescript": "supported"},
+      "tests": {
+        "go": ["go/mcp_sse_test.go"],
+        "python": ["python/tests/test_streaming.py"],
+        "rust": ["rust/tests/http.rs"],
+        "typescript": ["typescript/tests/http_hosts.test.ts"]
+      }
+    },
+    {
+      "id": "mcp_http_modern_tools",
+      "kind": "core",
+      "description": "Serve stateless MCP 2026-07-28 tool discovery and invocation over HTTP. Validate per-request metadata and mirrored routing headers, serve server/discover, tools/list, and tools/call, and support request-scoped SSE with the modern terminal result envelope.",
+      "api": {
+        "go": "HTTPHandler",
+        "python": "asgi_app",
+        "rust": "http_router",
+        "typescript": "httpHandler / fetchHandler"
+      },
+      "support": {"go": "supported", "python": "supported", "rust": "supported", "typescript": "supported"},
+      "tests": {
+        "go": ["go/mcp_http_modern_test.go"],
+        "python": ["python/tests/test_streaming.py"],
+        "rust": ["rust/tests/http.rs"],
+        "typescript": ["typescript/tests/http_hosts.test.ts"]
       }
     },
     {

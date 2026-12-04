@@ -11,6 +11,8 @@
 //! beside canonical Prost/Tonic services.
 
 use crate::errors::{error_payload, http_status};
+use crate::projections::mcp::{self, McpProgress, McpResponseOptions};
+use crate::projections::mcp_http_modern as modern_mcp;
 use crate::server::{ProjectionContext, ProjectionGuard, Server, Tool};
 use axum::{
     Router,
@@ -24,10 +26,13 @@ use base64::Engine;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use prost::Message;
 use prost_reflect::DynamicMessage;
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 use tonic::metadata::{KeyAndValueRef, MetadataMap};
 use tonic::{Code, Request as GrpcRequest, Response as GrpcResponse, Status};
 use tonic_types::{ErrorDetails, StatusExt};
@@ -129,7 +134,7 @@ async fn mcp_http_handler(State(server): State<Arc<Server>>, mut req: Request) -
         Err(status) => return error_response_with_limit(&status, max_response_bytes),
     };
     let projection = ProjectionContext::new(timeout);
-    let _guard = ProjectionGuard::new(projection.clone());
+    let guard = ProjectionGuard::new(projection.clone());
     let extensions = std::mem::take(req.extensions_mut());
     let body = match until_projection_deadline(
         &projection,
@@ -151,50 +156,222 @@ async fn mcp_http_handler(State(server): State<Arc<Server>>, mut req: Request) -
             if let Some(status) = projection_deadline_error(&projection) {
                 return error_response_with_limit(&status, max_response_bytes);
             }
-            return mcp_json_response(StatusCode::OK, &resp, max_response_bytes);
+            return mcp_json_response(
+                StatusCode::OK,
+                &resp,
+                max_response_bytes,
+                mcp::MCP_PROTOCOL_VERSION,
+            );
         }
     };
     if let Some(response) = crate::projections::mcp::invalid_request_response(&msg) {
         if let Some(status) = projection_deadline_error(&projection) {
             return error_response_with_limit(&status, max_response_bytes);
         }
-        return mcp_json_response(StatusCode::OK, &response, max_response_bytes);
+        return mcp_json_response(
+            StatusCode::OK,
+            &response,
+            max_response_bytes,
+            mcp::MCP_PROTOCOL_VERSION,
+        );
     }
-    let response_message = crate::projections::mcp::is_client_response(&msg);
-    let initialize = msg.get("method").and_then(|value| value.as_str()) == Some("initialize");
-    let version_valid = matches!(
-        (initialize, protocol_version.as_deref()),
-        (
-            true,
-            None | Some(crate::projections::mcp::MCP_PROTOCOL_VERSION)
-        ) | (false, Some(crate::projections::mcp::MCP_PROTOCOL_VERSION))
-    );
-    if !version_valid {
+    let method = msg
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let (wire_version, result_fields) = if modern_mcp::is_request(&headers, &msg) {
         if let Some(status) = projection_deadline_error(&projection) {
             return error_response_with_limit(&status, max_response_bytes);
         }
-        return (StatusCode::BAD_REQUEST, "").into_response();
-    }
-    if response_message {
-        if let Some(status) = projection_deadline_error(&projection) {
-            return error_response_with_limit(&status, max_response_bytes);
+        let fields = Some(modern_mcp::result_fields(method));
+        if let Some((status, reply)) = modern_mcp::immediate_reply(&headers, &msg) {
+            let reply = modern_mcp::decorate(reply, fields);
+            return mcp_json_response(status, &reply, max_response_bytes, modern_mcp::VERSION);
         }
-        return mcp_empty_response(StatusCode::ACCEPTED);
-    }
+        (modern_mcp::VERSION, fields)
+    } else {
+        let initialize = method == "initialize";
+        let version_valid = matches!(
+            (initialize, protocol_version.as_deref()),
+            (true, None | Some(mcp::MCP_PROTOCOL_VERSION))
+                | (false, Some(mcp::MCP_PROTOCOL_VERSION))
+        );
+        if !version_valid {
+            if let Some(status) = projection_deadline_error(&projection) {
+                return error_response_with_limit(&status, max_response_bytes);
+            }
+            return (StatusCode::BAD_REQUEST, "").into_response();
+        }
+        if mcp::is_client_response(&msg) {
+            if let Some(status) = projection_deadline_error(&projection) {
+                return error_response_with_limit(&status, max_response_bytes);
+            }
+            return mcp_empty_response(StatusCode::ACCEPTED);
+        }
+        (mcp::MCP_PROTOCOL_VERSION, None)
+    };
+
+    // Account for the modern result fields while collecting tool chunks.
+    let overhead = result_fields.as_ref().map_or(0, |fields| {
+        serde_json::to_vec(fields)
+            .expect("serialize MCP result fields")
+            .len()
+    });
     let metadata = server.incoming_http_metadata(&headers);
-    let dispatch = crate::projections::mcp::mcp_dispatch_with_context(
-        &server,
-        &msg,
-        metadata,
-        extensions,
-        Some(projection.clone()),
-        Some(max_response_bytes),
-    );
-    match until_projection_deadline(&projection, dispatch).await {
-        Ok(Some(resp)) => mcp_json_response(StatusCode::OK, &resp, max_response_bytes),
+    let mut response_options = McpResponseOptions {
+        max_response_bytes: Some(max_response_bytes.saturating_sub(overhead)),
+        progress: None,
+    };
+    let progress = McpSse::for_call(&msg, max_response_bytes, wire_version).map(|events| {
+        let (sender, receiver) = mpsc::channel(1);
+        response_options.progress = Some(McpProgress::new(sender));
+        (events, receiver)
+    });
+    let dispatch = async move {
+        until_projection_deadline(
+            &projection,
+            mcp::mcp_dispatch_with_context(
+                &server,
+                &msg,
+                metadata,
+                extensions,
+                Some(projection.clone()),
+                response_options,
+            ),
+        )
+        .await
+    };
+    let result = if let Some((events, mut receiver)) = progress {
+        let mut dispatch = Box::pin(dispatch);
+        tokio::select! {
+            biased;
+            Some(first) = receiver.recv() => return events.response(first, receiver, dispatch, guard, result_fields),
+            result = &mut dispatch => {
+                // One poll can emit progress and finish an immediately ready tool.
+                if let Ok(first) = receiver.try_recv() {
+                    return events.response(first, receiver, std::future::ready(result), guard, result_fields);
+                }
+                result
+            }
+        }
+    } else {
+        dispatch.await
+    };
+    match result {
+        Ok(Some(resp)) => {
+            let resp = modern_mcp::decorate(resp, result_fields);
+            mcp_json_response(StatusCode::OK, &resp, max_response_bytes, wire_version)
+        }
         Ok(None) => mcp_empty_response(StatusCode::ACCEPTED),
         Err(status) => error_response_with_limit(&status, max_response_bytes),
     }
+}
+
+struct McpSse {
+    id: Value,
+    token: Value,
+    max_bytes: usize,
+    fallback: Vec<u8>,
+    version: &'static str,
+}
+
+impl McpSse {
+    fn for_call(message: &Value, max_bytes: usize, version: &'static str) -> Option<Self> {
+        let (id, token) = mcp::http_progress_request(message)?;
+        let fallback = serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {"code": -32603, "message": "MCP response failed"},
+        }))
+        .ok()?;
+        let events = Self {
+            id,
+            token,
+            max_bytes,
+            fallback,
+            version,
+        };
+        (events.fallback.len() <= max_bytes && events.progress_event(1).is_some()).then_some(events)
+    }
+
+    fn progress_event(&self, count: usize) -> Option<Bytes> {
+        let payload = serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "method": "notifications/progress",
+            "params": {"progressToken": self.token, "progress": count},
+        }))
+        .ok()?;
+        (payload.len() <= self.max_bytes).then(|| sse_frame(&payload))
+    }
+
+    fn response(
+        self,
+        first: usize,
+        mut progress: mpsc::Receiver<usize>,
+        dispatch: impl Future<Output = Result<Option<Value>, Status>> + Send + 'static,
+        guard: ProjectionGuard,
+        result_fields: Option<Map<String, Value>>,
+    ) -> Response {
+        let version = self.version;
+        let body = async_stream::stream! {
+            let _guard = guard;
+            tokio::pin!(dispatch);
+            if let Some(event) = self.progress_event(first) {
+                yield Ok::<_, Infallible>(event);
+            }
+            let result = loop {
+                tokio::select! {
+                    biased;
+                    Some(count) = progress.recv() => {
+                        if let Some(event) = self.progress_event(count) {
+                            yield Ok(event);
+                        }
+                    }
+                    result = &mut dispatch => break result,
+                }
+            };
+            if let Ok(count) = progress.try_recv()
+                && let Some(event) = self.progress_event(count)
+            {
+                yield Ok(event);
+            }
+            let response = result.unwrap_or_else(|error| Some(mcp::error_result(self.id, &error)));
+            let payload = response
+                .map(|response| modern_mcp::decorate(response, result_fields))
+                .and_then(|value| serde_json::to_vec(&value).ok())
+                .filter(|payload| payload.len() <= self.max_bytes)
+                .unwrap_or(self.fallback);
+            yield Ok(sse_frame(&payload));
+        };
+        (
+            StatusCode::OK,
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/event-stream"),
+                ),
+                (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                (
+                    HeaderName::from_static("x-accel-buffering"),
+                    HeaderValue::from_static("no"),
+                ),
+                (
+                    HeaderName::from_static("mcp-protocol-version"),
+                    HeaderValue::from_static(version),
+                ),
+            ],
+            axum::body::Body::from_stream(body),
+        )
+            .into_response()
+    }
+}
+
+fn sse_frame(payload: &[u8]) -> Bytes {
+    let mut bytes = Vec::with_capacity(payload.len() + 23);
+    bytes.extend_from_slice(b"event: message\ndata: ");
+    bytes.extend_from_slice(payload);
+    bytes.extend_from_slice(b"\n\n");
+    Bytes::from(bytes)
 }
 
 fn accepts_media_type(headers: &HeaderMap, expected: &str) -> bool {
@@ -229,6 +406,7 @@ fn mcp_json_response(
     status: StatusCode,
     value: &serde_json::Value,
     max_response_bytes: usize,
+    version: &'static str,
 ) -> Response {
     let body = serde_json::to_vec(value).unwrap_or_default();
     if max_response_bytes > 0 && body.len() > max_response_bytes {
@@ -240,10 +418,7 @@ fn mcp_json_response(
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, CONTENT_TYPE_JSON)
-        .header(
-            "mcp-protocol-version",
-            crate::projections::mcp::MCP_PROTOCOL_VERSION,
-        )
+        .header("mcp-protocol-version", version)
         .body(axum::body::Body::from(body))
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "").into_response())
 }

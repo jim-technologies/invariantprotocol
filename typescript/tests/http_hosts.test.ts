@@ -37,6 +37,13 @@ const GREET = "/greet.v1.GreetService/Greet";
 const STREAM_GREET = "/greet.v1.GreetService/StreamGreet";
 const MCP_UNVERSIONED = { accept: "application/json, text/event-stream", "content-type": "application/json" };
 const MCP_HEADERS: Record<string, string> = { ...MCP_UNVERSIONED, "mcp-protocol-version": "2025-11-25" };
+
+function modernMcpMetadata(version: string) {
+  return {
+    "io.modelcontextprotocol/protocolVersion": version,
+    "io.modelcontextprotocol/clientCapabilities": {},
+  };
+}
 const INITIALIZE = {
   jsonrpc: "2.0",
   id: 1,
@@ -200,6 +207,28 @@ async function toolReplies(response: Response): Promise<Record<string, unknown>[
   expect(response.status).toBe(200);
   const { result } = (await response.json()) as { result: { content: { text: string }[] } };
   return result.content.map((block) => JSON.parse(block.text) as Record<string, unknown>);
+}
+
+async function* mcpEvents(response: Response): AsyncGenerator<unknown> {
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffered = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      buffered += decoder.decode(value, { stream: true });
+      for (let end = buffered.indexOf("\n\n"); end !== -1; end = buffered.indexOf("\n\n")) {
+        const frame = buffered.slice(0, end);
+        expect(frame).toMatch(/^event: message\ndata: /);
+        yield JSON.parse(frame.split("\ndata: ")[1]!);
+        buffered = buffered.slice(end + 2);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }
 
 function envelope(payload: unknown): Buffer<ArrayBuffer> {
@@ -421,6 +450,169 @@ function rawExchange(host: Host, request: string): Promise<string> {
 }
 
 describe.each(["node", "fetch"] as const)("%s host", (kind) => {
+  test.each(["2025-11-25", "2026-07-28"])("flushes MCP %s progress before the final result", async (version) => {
+    const modern = version === "2026-07-28";
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const server = Server.fromDescriptor(descriptorPath);
+    server.register(GreetService, {
+      ...greeter(observe()),
+      async *streamGreet() {
+        yield { message: "first result" };
+        await released;
+        yield { message: "second result" };
+      },
+    });
+    const host = await start(kind, server);
+    const request = callTool("StreamGreet", { name: "Ada" });
+    const metadata = modern ? modernMcpMetadata(version) : {};
+    const headers = modern
+      ? {
+          ...MCP_HEADERS,
+          "mcp-protocol-version": version,
+          "mcp-method": request.method,
+          "mcp-name": request.params.name,
+        }
+      : MCP_HEADERS;
+    const response = await post(
+      host,
+      "/mcp",
+      {
+        ...request,
+        params: { ...request.params, _meta: { ...metadata, progressToken: "fixture-progress" } },
+      },
+      headers,
+      AbortSignal.timeout(3_000),
+    );
+    const events = mcpEvents(response);
+    try {
+      expect(response.headers.get("content-type")).toBe("text/event-stream");
+      expect(response.headers.get("mcp-protocol-version")).toBe(version);
+      expect((await events.next()).value).toMatchObject({
+        method: "notifications/progress",
+        params: { progressToken: "fixture-progress", progress: 1 },
+      });
+      release();
+      const remaining: unknown[] = [];
+      for await (const event of events) remaining.push(event);
+      expect(remaining.at(-1)).toMatchObject({
+        jsonrpc: "2.0",
+        id: request.id,
+        result: {
+          ...(modern ? { resultType: "complete" } : {}),
+          content: [
+            { type: "text", text: expect.stringContaining("first result") },
+            { type: "text", text: expect.stringContaining("second result") },
+          ],
+        },
+      });
+      expect(remaining.filter((event) => typeof event === "object" && event !== null && "id" in event)).toHaveLength(1);
+    } finally {
+      release();
+      await events.return(undefined);
+    }
+  });
+
+  test("discovers the modern MCP tool profile and validates mirrored routing metadata", async () => {
+    const host = await start(kind, greetServer());
+    const version = "2026-07-28";
+    const headers = { ...MCP_HEADERS, "mcp-protocol-version": version };
+    const discover = {
+      jsonrpc: "2.0",
+      id: 19,
+      method: "server/discover",
+      params: { _meta: modernMcpMetadata(version) },
+    };
+    const discovery = await post(host, "/mcp", discover, { ...headers, "mcp-method": discover.method });
+    expect(discovery.status).toBe(200);
+    expect(await discovery.json()).toMatchObject({
+      id: discover.id,
+      result: { supportedVersions: [version, "2025-11-25"], resultType: "complete", ttlMs: 0, cacheScope: "private" },
+    });
+    const call = callTool("Greet", { name: "Ada" });
+    const body = { ...call, params: { ...call.params, _meta: modernMcpMetadata(version) } };
+    const name = `=?base64?${Buffer.from(call.params.name).toString("base64")}?=`;
+    const routingHeaders = { ...headers, "mcp-method": call.method, "mcp-name": name };
+    const valid = await post(host, "/mcp", body, routingHeaders);
+    expect(valid.status).toBe(200);
+    expect(await valid.json()).toMatchObject({ id: call.id, result: { resultType: "complete" } });
+    for (const mismatch of [
+      { "mcp-method": "tools/list" },
+      { "mcp-name": "wrong" },
+      { "mcp-name": "=?base64?%?=" },
+      { "mcp-name": `${name}, ${name}` },
+      { "mcp-protocol-version": "2025-11-25" },
+    ]) {
+      const invalid = await post(host, "/mcp", body, { ...routingHeaders, ...mismatch });
+      expect(invalid.status).toBe(400);
+      expect(await invalid.json()).toMatchObject({ id: call.id, error: { code: -32020 } });
+    }
+    const unsupportedVersion = "2027-01-01";
+    const unsupported = await post(
+      host,
+      "/mcp",
+      { ...discover, params: { _meta: modernMcpMetadata(unsupportedVersion) } },
+      { ...headers, "mcp-protocol-version": unsupportedVersion, "mcp-method": discover.method },
+    );
+    expect(unsupported.status).toBe(400);
+    expect(await unsupported.json()).toMatchObject({
+      error: { code: -32022, data: { supported: [version, "2025-11-25"], requested: unsupportedVersion } },
+    });
+  });
+
+  test("cancels the MCP tool when its progress reader abandons the response", async () => {
+    const observed = observe();
+    const host = await start(kind, greetServer(observed));
+    const request = callTool("StreamGreet", { name: "wait" });
+    const cancellation = new AbortController();
+    const response = await post(
+      host,
+      "/mcp",
+      {
+        ...request,
+        params: { ...request.params, _meta: { progressToken: 0 } },
+      },
+      MCP_HEADERS,
+      cancellation.signal,
+    );
+    const events = mcpEvents(response);
+    try {
+      expect((await events.next()).value).toMatchObject({
+        method: "notifications/progress",
+        params: { progressToken: 0, progress: 1 },
+      });
+    } finally {
+      cancellation.abort();
+      await events.return(undefined);
+    }
+    await expect.poll(() => observed.finals).toBe(1);
+  });
+
+  test("finishes an in-stream MCP deadline with the originating JSON-RPC id", async () => {
+    const observed = observe();
+    const host = await start(kind, greetServer(observed));
+    const request = callTool("StreamGreet", { name: "wait" });
+    const response = await mcp(
+      host,
+      {
+        ...request,
+        params: { ...request.params, _meta: { progressToken: 8 } },
+      },
+      { ...MCP_HEADERS, "connect-timeout-ms": "600" },
+    );
+    const events: unknown[] = [];
+    for await (const event of mcpEvents(response)) events.push(event);
+    expect(events[0]).toMatchObject({ method: "notifications/progress" });
+    expect(events.at(-1)).toMatchObject({
+      jsonrpc: "2.0",
+      id: request.id,
+      result: { isError: true, error: { code: "deadline_exceeded" } },
+    });
+    await expect.poll(() => observed.finals).toBe(1);
+  });
+
   test("serves Connect, MCP, discovery, health, and not-found routes", async () => {
     const host = await start(kind, greetServer());
     for (const useBinaryFormat of [false, true]) {

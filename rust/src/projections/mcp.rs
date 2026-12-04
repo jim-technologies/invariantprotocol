@@ -5,8 +5,8 @@
 //! - `mcp_dispatch`: one JSON-RPC message in → one JSON-RPC response out,
 //!   used by the HTTP projection's `/mcp` route
 //!
-//! Streaming tools collect each emitted chunk into the response `content`
-//! array — same opinionated cut as Go/Python (no progress notifications).
+//! Streaming tools collect each emitted chunk in the terminal `content`
+//! array. The HTTP projection can also publish progress counts for that call.
 
 use crate::errors::error_payload;
 use crate::server::{ProjectionContext, Server};
@@ -16,8 +16,10 @@ use prost_reflect::{DynamicMessage, SerializeOptions};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tonic::metadata::MetadataMap;
@@ -25,6 +27,58 @@ use tonic::{Request, Status};
 
 pub const MCP_PROTOCOL_VERSION: &str = "2025-11-25";
 const JSONRPC_MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+const MAX_PROGRESS_TOKEN_BYTES: usize = 1024;
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+
+#[derive(Default)]
+pub(crate) struct McpResponseOptions {
+    pub(crate) max_response_bytes: Option<usize>,
+    pub(crate) progress: Option<McpProgress>,
+}
+
+pub(crate) struct McpProgress {
+    sender: mpsc::Sender<usize>,
+    last_event: Option<Instant>,
+}
+
+impl McpProgress {
+    pub(crate) fn new(sender: mpsc::Sender<usize>) -> Self {
+        Self {
+            sender,
+            last_event: None,
+        }
+    }
+
+    async fn emit(&mut self, count: usize) -> Result<(), Status> {
+        let now = Instant::now();
+        if self
+            .last_event
+            .is_none_or(|last| now - last >= PROGRESS_INTERVAL)
+        {
+            self.last_event = Some(now);
+            self.sender
+                .send(count)
+                .await
+                .map_err(|_| Status::cancelled("MCP response stream closed"))?;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn http_progress_request(msg: &Value) -> Option<(Value, Value)> {
+    if msg.get("method").and_then(Value::as_str) != Some("tools/call") {
+        return None;
+    }
+    let id = msg.get("id").filter(|id| valid_jsonrpc_id(id))?;
+    let token = msg.pointer("/params/_meta/progressToken")?;
+    (valid_jsonrpc_id(token) && serde_json::to_vec(token).ok()?.len() <= MAX_PROGRESS_TOKEN_BYTES)
+        .then(|| {
+            (
+                canonical_jsonrpc_id(id.clone()),
+                canonical_jsonrpc_id(token.clone()),
+            )
+        })
+}
 
 /// Run the stdio MCP transport. Blocks until stdin closes.
 ///
@@ -225,7 +279,7 @@ pub async fn mcp_dispatch(server: &Arc<Server>, msg: &Value) -> Option<Value> {
         MetadataMap::new(),
         Extensions::new(),
         None,
-        None,
+        McpResponseOptions::default(),
     )
     .await
     .expect("unbounded MCP dispatch cannot exceed an HTTP response limit")
@@ -237,7 +291,7 @@ pub(crate) async fn mcp_dispatch_with_context(
     metadata: MetadataMap,
     extensions: Extensions,
     projection: Option<ProjectionContext>,
-    max_response_bytes: Option<usize>,
+    response: McpResponseOptions,
 ) -> Result<Option<Value>, Status> {
     server.freeze();
     if let Some(response) = invalid_request_response(msg) {
@@ -287,13 +341,7 @@ pub(crate) async fn mcp_dispatch_with_context(
                 return Ok(Some(invalid_params(id)));
             }
             tools_call(
-                server,
-                id,
-                &params,
-                metadata,
-                extensions,
-                projection,
-                max_response_bytes,
+                server, id, &params, metadata, extensions, projection, response,
             )
             .await?
         }
@@ -421,7 +469,7 @@ async fn tools_call(
     metadata: MetadataMap,
     extensions: Extensions,
     projection: Option<ProjectionContext>,
-    max_response_bytes: Option<usize>,
+    response: McpResponseOptions,
 ) -> Result<Value, Status> {
     let tool_name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
@@ -448,7 +496,7 @@ async fn tools_call(
         request.extensions_mut().insert(projection);
     }
     if tool.server_streaming {
-        return stream_tools_call(server, id, &tool.name, request, max_response_bytes).await;
+        return stream_tools_call(server, id, &tool.name, request, response).await;
     }
     Ok(match server.invoke(tool_name, request).await {
         Ok(resp) => {
@@ -468,11 +516,14 @@ async fn stream_tools_call(
     id: Value,
     tool_name: &str,
     request: Request<DynamicMessage>,
-    max_response_bytes: Option<usize>,
+    response: McpResponseOptions,
 ) -> Result<Value, Status> {
     use futures::StreamExt;
-    // MCP over stateless HTTP returns one buffered JSON-RPC document, so its
-    // existing unary response limit must also bound collection of streaming
+    let McpResponseOptions {
+        max_response_bytes,
+        mut progress,
+    } = response;
+    // The HTTP unary response limit must also bound collection of streaming
     // tool chunks. Direct dispatch and stdio have no HTTP response budget.
     let mut encoded_response_bytes = max_response_bytes.map(|_| {
         serde_json::to_vec(&json!({
@@ -512,6 +563,9 @@ async fn stream_tools_call(
                     *encoded = next;
                 }
                 content.push(block);
+                if let Some(progress) = progress.as_mut() {
+                    progress.emit(content.len()).await?;
+                }
             }
             Err(s) => {
                 content.push(json!({"type": "text", "text": s.message()}));
@@ -579,7 +633,7 @@ fn serialize_message(msg: &DynamicMessage) -> String {
     String::from_utf8(buf).unwrap_or_default()
 }
 
-fn error_result(id: Value, err: &Status) -> Value {
+pub(crate) fn error_result(id: Value, err: &Status) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": id,

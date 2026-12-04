@@ -13,6 +13,8 @@ import type { UniversalHandlerFn, UniversalServerRequest, UniversalServerRespons
 import { monotonicDeadlineAfter, remainingDeadlineMs, scheduleAbsoluteDeadline } from "./deadline.js";
 import { asInvariantError, httpStatusFor, InvariantError, notFound, toConnectError } from "./errors.js";
 import { invalidRequestResponse, isClientResponse, MCP_PROTOCOL_VERSION, mcpDispatchWithContext } from "./mcp.js";
+import { MCP_MODERN_VERSION, mcpModernRequest, mcpWithResultFields } from "./mcp_http_modern.js";
+import { MCP_PROGRESS_STARTED, mcpProgressStream } from "./mcp_sse.js";
 import { type RegisteredTool, type Server, serverInternal } from "./server.js";
 
 export const PROTO_CONTENT_TYPE = "application/proto";
@@ -54,7 +56,7 @@ const issuedContextValues = new WeakSet<object>();
 /** A host request with a byte-stream body. Hosts normalize every disconnect to {@link clientDisconnected}. */
 export type HttpCoreRequest = UniversalServerRequest & { body: AsyncIterable<Uint8Array> };
 
-/** Buffered responses carry bytes; only Connect server streams are lazy. */
+/** Buffered responses carry bytes; Connect and MCP streams are lazy. */
 export type HttpCoreResponse = {
   status: number;
   header: Headers;
@@ -264,6 +266,11 @@ async function serveMcp(
   const cleanupDeadline = scheduleAbsoluteDeadline(deadlineAt, expireDeadline);
   const disconnect = () => cancellation.abort(request.signal.reason);
   request.signal.addEventListener("abort", disconnect);
+  const cleanup = () => {
+    cleanupDeadline();
+    request.signal.removeEventListener("abort", disconnect);
+  };
+  let streaming = false;
   const header = new Headers();
   try {
     const body = await withAbsoluteDeadline(
@@ -294,27 +301,39 @@ async function serveMcp(
     }
     const message = msg as Record<string, unknown>;
 
-    const protocolVersion = request.header.get("mcp-protocol-version");
-    const isInitialize = message.method === "initialize";
-    const unsupportedProtocol = protocolVersion !== null && protocolVersion !== MCP_PROTOCOL_VERSION;
-    if ((!isInitialize && protocolVersion !== MCP_PROTOCOL_VERSION) || unsupportedProtocol) {
+    const modern = mcpModernRequest(server, message, request.header);
+    if (modern) {
+      header.set("mcp-protocol-version", MCP_MODERN_VERSION);
       assertAbsoluteDeadline(deadlineAt, cancellation.signal, expireDeadline);
-      return jsonResponse(
-        400,
-        {
-          error: `MCP-Protocol-Version must be ${MCP_PROTOCOL_VERSION}.`,
-        },
-        maxResponseBytes,
-      );
-    }
-    header.set("mcp-protocol-version", MCP_PROTOCOL_VERSION);
+      if ("response" in modern) return jsonResponse(modern.status, modern.response, maxResponseBytes, header);
+    } else {
+      const protocolVersion = request.header.get("mcp-protocol-version");
+      const isInitialize = message.method === "initialize";
+      const unsupportedProtocol = protocolVersion !== null && protocolVersion !== MCP_PROTOCOL_VERSION;
+      if ((!isInitialize && protocolVersion !== MCP_PROTOCOL_VERSION) || unsupportedProtocol) {
+        assertAbsoluteDeadline(deadlineAt, cancellation.signal, expireDeadline);
+        return jsonResponse(
+          400,
+          {
+            error: `MCP-Protocol-Version must be ${MCP_PROTOCOL_VERSION}.`,
+          },
+          maxResponseBytes,
+        );
+      }
+      header.set("mcp-protocol-version", MCP_PROTOCOL_VERSION);
 
-    if (isClientResponse(message)) {
-      assertAbsoluteDeadline(deadlineAt, cancellation.signal, expireDeadline);
-      return bufferedResponse(202, header, Buffer.alloc(0));
+      if (isClientResponse(message)) {
+        assertAbsoluteDeadline(deadlineAt, cancellation.signal, expireDeadline);
+        return bufferedResponse(202, header, Buffer.alloc(0));
+      }
     }
 
-    const response = await withAbsoluteDeadline(
+    const resultFields = modern?.resultFields;
+    const resultLimit = resultFields
+      ? Math.max(1, maxResponseBytes - Buffer.byteLength(JSON.stringify(resultFields)))
+      : maxResponseBytes;
+    const progress = mcpProgressStream(message, maxResponseBytes, resultFields);
+    const dispatched = withAbsoluteDeadline(
       () =>
         mcpDispatchWithContext(server, message, {
           protocolName: "mcp",
@@ -325,16 +344,26 @@ async function serveMcp(
           requestHeader: request.header,
           contextValues,
           mapHTTPMetadata: true,
-          maxResponseBytes,
+          maxResponseBytes: resultLimit,
+          onProgress: progress?.notify,
         }),
       cancellation.signal,
       deadlineAt,
       expireDeadline,
     );
-    if (!response) {
+    const response = await (progress ? Promise.race([dispatched, progress.started]) : dispatched);
+    if (progress && response === MCP_PROGRESS_STARTED) {
+      header.set("content-type", "text/event-stream");
+      header.set("cache-control", "no-store");
+      header.set("x-accel-buffering", "no");
+      const body = progress.body(dispatched, request.signal, () => cancellation.abort(clientDisconnected()), cleanup);
+      streaming = true;
+      return { status: 200, header, body };
+    }
+    if (typeof response !== "object") {
       return bufferedResponse(202, header, Buffer.alloc(0));
     }
-    return jsonResponse(200, response, maxResponseBytes, header);
+    return jsonResponse(200, mcpWithResultFields(response, resultFields), maxResponseBytes, header);
   } catch (error) {
     if (timedOut) {
       return errorResponse(
@@ -345,8 +374,7 @@ async function serveMcp(
     }
     return errorResponse(error, maxResponseBytes, header);
   } finally {
-    cleanupDeadline();
-    request.signal.removeEventListener("abort", disconnect);
+    if (!streaming) cleanup();
   }
 }
 

@@ -20,6 +20,7 @@ export type McpContextOptions = Partial<ProjectionContextOptions> & {
 type McpDispatchContextOptions = McpContextOptions & {
   maxResponseBytes?: number;
   deadlineAt?: number;
+  onProgress?: (count: number) => Promise<void>;
 };
 
 class McpHTTPResponseLimitError extends InvariantError {
@@ -45,7 +46,7 @@ export async function mcpDispatch(
 export async function mcpDispatchWithContext(
   server: Server,
   msg: unknown,
-  contextOptions: McpContextOptions & { maxResponseBytes: number; deadlineAt?: number },
+  contextOptions: McpDispatchContextOptions & { maxResponseBytes: number },
 ): Promise<Record<string, unknown> | undefined> {
   return mcpDispatchInternal(server, msg, contextOptions);
 }
@@ -151,8 +152,8 @@ async function mcpCallTool(
     const request = fromJson(tool.inputDesc, args as JsonValue, { registry });
     if (tool.serverStreaming) {
       const content: Record<string, string>[] = [];
-      // Stateless MCP HTTP returns one buffered JSON-RPC document. Apply the
-      // existing HTTP unary response limit while collecting stream chunks so
+      // The terminal JSON-RPC result is bounded even when progress is
+      // streamed separately. Count while collecting PROTO stream chunks so
       // an infinite stream cannot grow memory without bound. Direct dispatch
       // and stdio retain their existing unbounded buffering contract.
       const maxResponseBytes = contextOptions.maxResponseBytes;
@@ -177,6 +178,7 @@ async function mcpCallTool(
           encodedResponseBytes = nextResponseBytes;
         }
         content.push(block);
+        await contextOptions.onProgress?.(content.length);
       }
       const response = ok(id, { content });
       if (maxResponseBytes !== undefined && Buffer.byteLength(JSON.stringify(response)) > maxResponseBytes) {
@@ -201,12 +203,7 @@ async function mcpCallTool(
     if (e instanceof McpHTTPResponseLimitError) {
       throw e;
     }
-    const inv = asInvariantError(e);
-    const response = ok(id, {
-      content: [{ type: "text", text: inv.message }],
-      isError: true,
-      error: inv.toPayload(),
-    });
+    const response = mcpToolErrorResponse(id, e);
     if (
       contextOptions.maxResponseBytes !== undefined &&
       Buffer.byteLength(JSON.stringify(response)) > contextOptions.maxResponseBytes
@@ -217,6 +214,15 @@ async function mcpCallTool(
   } finally {
     context.abort();
   }
+}
+
+export function mcpToolErrorResponse(id: string | number, error: unknown): Record<string, unknown> {
+  const inv = asInvariantError(error);
+  return ok(id, {
+    content: [{ type: "text", text: inv.message }],
+    isError: true,
+    error: inv.toPayload(),
+  });
 }
 
 /**
@@ -379,11 +385,11 @@ export function isClientResponse(msg: unknown): boolean {
   return false;
 }
 
-function isJsonRpcObject(value: unknown): value is Record<string, unknown> {
+export function isJsonRpcObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validJsonRpcId(value: unknown): value is string | number {
+export function validJsonRpcId(value: unknown): value is string | number {
   return typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value));
 }
 

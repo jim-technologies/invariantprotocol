@@ -354,12 +354,8 @@ func (s *Server) handleHTTPStream(w http.ResponseWriter, r *http.Request, entry 
 }
 
 // handleMCPHTTP serves a single JSON-RPC request over HTTP as the MCP
-// Streamable HTTP transport. Request body is one JSON-RPC envelope; response
-// body is one JSON-RPC envelope. Accepted notifications and client responses
-// return 202 with an empty body.
-//
-// We don't accept multiple JSON-RPC messages per POST or open an SSE stream
-// here — keep the transport minimal and shaped like the rest of the framework.
+// Streamable HTTP transport. The response is either JSON or a request-scoped
+// SSE stream. Accepted notifications and client responses return 202.
 func (s *Server) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 	if httpHeaderPresent(r.Header, "Origin") {
 		http.Error(w, "Origin is not accepted", http.StatusForbidden)
@@ -403,26 +399,62 @@ func (s *Server) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 
 	req, clientResponse, protocolError := parseMCPJSONRPC(body)
 	if protocolError != nil {
-		writeMCPJSON(w, protocolError, s.httpMaxUnaryResponse)
-		return
-	}
-	method := ""
-	if req != nil {
-		method = req.Method
-	}
-	protocolVersion := r.Header.Get("MCP-Protocol-Version")
-	if (method == "initialize" && protocolVersion != "" && protocolVersion != mcpProtocolVersion) ||
-		(method != "initialize" && protocolVersion != mcpProtocolVersion) {
-		http.Error(w, "unsupported or missing MCP-Protocol-Version", http.StatusBadRequest)
+		writeMCPJSON(w, http.StatusOK, protocolError, s.httpMaxUnaryResponse)
 		return
 	}
 
-	if clientResponse {
-		w.WriteHeader(http.StatusAccepted)
-		return
+	responseLimit := s.httpMaxUnaryResponse
+	var resultFields map[string]any
+	if modern := modernMCPHTTP(r.Header, req); modern != nil {
+		if code, response := modern.immediateReply(r.Header, body, req); response != nil {
+			if response.Result != nil {
+				addMCPResultFields(response, modernMCPResultFields(req.Method))
+			}
+			writeMCPJSON(w, code, response, s.httpMaxUnaryResponse)
+			return
+		}
+		resultFields = modernMCPResultFields(req.Method)
+		encodedFields, _ := json.Marshal(resultFields)
+		// Successful tool results already contain a member. The encoded
+		// fields replace their surrounding braces with an equally long separator.
+		responseLimit = max(1, responseLimit-int64(len(encodedFields)))
+	} else {
+		method := ""
+		if req != nil {
+			method = req.Method
+		}
+		protocolVersion := r.Header.Get(mcpVersionHeader)
+		if (method == "initialize" && protocolVersion != "" && protocolVersion != mcpProtocolVersion) ||
+			(method != "initialize" && protocolVersion != mcpProtocolVersion) {
+			http.Error(w, "unsupported or missing MCP-Protocol-Version", http.StatusBadRequest)
+			return
+		}
+		if clientResponse {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
 	}
 
-	resp, responseErr := s.mcpDispatchWithResponseLimit(ctx, req, s.httpMaxUnaryResponse)
+	var progress func(int) error
+	stream := newMCPHTTPStream(w, req, s.httpMaxUnaryResponse)
+	if stream != nil {
+		progress = stream.progress
+	}
+	resp, responseErr := s.mcpDispatchWithResponseLimit(ctx, req, responseLimit, progress)
+	if stream != nil && stream.started {
+		if r.Context().Err() != nil {
+			return
+		}
+		if contextErr := ctx.Err(); contextErr != nil {
+			responseErr = status.FromContextError(contextErr).Err()
+		}
+		if responseErr != nil {
+			resp = mcpOK(req.ID, errorContent(responseErr))
+		}
+		addMCPResultFields(resp, resultFields)
+		stream.finish(resp)
+		return
+	}
 	if contextErr := ctx.Err(); contextErr != nil {
 		httpErrorWithLimit(w, status.FromContextError(contextErr).Err(), s.httpMaxUnaryResponse)
 		return
@@ -436,7 +468,8 @@ func (s *Server) handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeMCPJSON(w, resp, s.httpMaxUnaryResponse)
+	addMCPResultFields(resp, resultFields)
+	writeMCPJSON(w, http.StatusOK, resp, s.httpMaxUnaryResponse)
 }
 
 func acceptsMCPResponseTypes(accept string) bool {
@@ -471,7 +504,7 @@ func httpHeaderPresent(headers http.Header, name string) bool {
 	return false
 }
 
-func writeMCPJSON(w http.ResponseWriter, response *jsonRPCResponse, maxBytes int64) {
+func writeMCPJSON(w http.ResponseWriter, statusCode int, response *jsonRPCResponse, maxBytes int64) {
 	payload, err := json.Marshal(response)
 	if err != nil {
 		httpErrorWithLimit(w, status.Error(codes.Internal, "encode MCP response"), maxBytes)
@@ -483,6 +516,7 @@ func writeMCPJSON(w http.ResponseWriter, response *jsonRPCResponse, maxBytes int
 	}
 	w.Header().Set("Content-Type", jsonContentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+	w.WriteHeader(statusCode)
 	_, _ = w.Write(payload)
 }
 

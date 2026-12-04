@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import json
 import sys
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import TYPE_CHECKING, Any, cast
 
 import grpc
@@ -160,6 +160,7 @@ async def mcp_dispatch(
     context: ProjectionContext | None = None,
     *,
     max_response_bytes: int | None = None,
+    progress: Callable[[int], Awaitable[None]] | None = None,
 ) -> dict | None:
     """Dispatch a single MCP JSON-RPC request.
 
@@ -213,6 +214,7 @@ async def mcp_dispatch(
             params,
             context=context,
             max_response_bytes=max_response_bytes,
+            progress=progress,
         )
 
     if method == "ping":
@@ -277,6 +279,7 @@ async def mcp_call_tool(
     *,
     context: ProjectionContext | None = None,
     max_response_bytes: int | None = None,
+    progress: Callable[[int], Awaitable[None]] | None = None,
 ) -> dict:
     """Execute a tools/call — unary or server-streaming."""
     tool_name = params.get("name", "")
@@ -299,6 +302,7 @@ async def mcp_call_tool(
                 arguments,
                 context,
                 max_response_bytes=max_response_bytes,
+                progress=progress,
             )
         finally:
             if owns_context:
@@ -333,6 +337,7 @@ async def _call_stream_tool(
     context: ProjectionContext,
     *,
     max_response_bytes: int | None,
+    progress: Callable[[int], Awaitable[None]] | None,
 ) -> dict:
     """Run a server-streaming tool, collecting each chunk as a text block in
     the response content. Errors mid-stream become an isError result preserving
@@ -366,6 +371,8 @@ async def _call_stream_tool(
                 raise response_limit_error
             content.append(block)
             encoded_response_bytes = next_response_bytes
+            if progress is not None:
+                await progress(len(content))
     except Exception as e:
         if e is response_limit_error:
             raise

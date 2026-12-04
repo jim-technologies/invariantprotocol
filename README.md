@@ -429,23 +429,35 @@ aggregate limit would be exceeded.
 
 ### MCP Streamable HTTP
 
-Invariant implements the non-SSE tool-server subset of MCP `2025-11-25`.
+All runtimes support the MCP `2026-07-28` and `2025-11-25` HTTP tool profiles.
 Clients send one JSON-RPC message per `POST /mcp` with
 `Content-Type: application/json` and advertise both `application/json` and
-`text/event-stream` in `Accept`; this implementation returns JSON, not SSE.
-The initialize request must include `protocolVersion`, `capabilities`, and
-`clientInfo`; if its requested version is unsupported, Invariant negotiates to
-its sole supported version, `2025-11-25`. The initialize HTTP request may omit
-`MCP-Protocol-Version`; later requests must send `2025-11-25`. Notifications
-and client responses return `202 Accepted` with an empty body, `GET /mcp`
-returns `405`, and requests with an `Origin` header are rejected by default.
+`text/event-stream` in `Accept`. All runtimes support a buffered JSON response.
+Clients negotiate `2025-11-25` with an initialize request containing
+`protocolVersion`, `capabilities`, and `clientInfo`. An HTTP initialize request may
+omit `MCP-Protocol-Version`. Later requests send `2025-11-25`. Notifications and
+client responses return `202 Accepted` with an empty body. `GET /mcp` returns
+`405`, and requests with an `Origin` header are rejected by default.
 
 Supported MCP behavior includes initialization, ping, tool discovery/calls,
 and notifications. Stdio sessions implement `notifications/cancelled` for
-in-flight calls. HTTP cancellation and deadlines are scoped to the current
-stateless request; a separate POST cannot cancel a call from an earlier POST.
-Resources, prompts, tasks, sampling, and SSE are outside the current tool-server
-scope.
+in-flight calls. HTTP cancellation and deadlines apply to the originating request.
+
+All runtimes also support a request-scoped SSE response for registered
+server-streaming tools. A `tools/call` request opts in with a string or
+safe-integer `params._meta.progressToken`. The first accepted chunk can start
+the event stream, which sends `notifications/progress` counts at most once
+every 100 ms and closes after one terminal JSON-RPC response. The terminal
+result contains the same content blocks as buffered JSON and uses the same
+response limit. Closing the response cancels the call.
+
+The `2026-07-28` profile serves `server/discover`, `tools/list`, and
+`tools/call` on the same endpoint. Modern requests
+carry their version in both `MCP-Protocol-Version` and
+`params._meta["io.modelcontextprotocol/protocolVersion"]`, with matching
+`Mcp-Method` and, for tool calls, `Mcp-Name` headers. Clients declare their
+capabilities in per-request `_meta`. Discovery and tool catalogs are private
+with a zero cache lifetime. Stdio uses the `2025-11-25` handshake.
 
 ## Interceptors and RPC semantics
 
@@ -868,7 +880,9 @@ scheduled dependency job.
   server from `google.api.http` annotations. The OpenAPI importer emits those
   annotations as outbound/tooling metadata; it does not change serving
   behavior.
-- The MCP surface is the non-SSE tool-server subset of `2025-11-25`.
+- MCP covers tool discovery and invocation with request-scoped SSE for
+  opted-in server-streaming tool calls. The `2026-07-28` profile is available
+  over HTTP. Stdio uses `2025-11-25`.
 - The data layer compiles and renders schemas. Deployment policy and physical
   writes remain consumer-owned, except for the explicit Python-to-PyArrow value
   bridge. Lance/LanceDB is qualified through that Arrow boundary; Invariant

@@ -10,6 +10,16 @@ but never silent wire-behavior regressions.
 
 ## Unreleased
 
+### Added
+
+- All runtimes serve the MCP `2026-07-28` HTTP tool profile with discovery,
+  per-request metadata validation, and the existing registered tools. HTTP
+  also accepts the `2025-11-25` initialize flow.
+- On either supported MCP HTTP revision, opted-in server-streaming tool calls
+  can send request-scoped SSE progress before the terminal JSON-RPC result.
+  Closing the response cancels the call, and buffered results retain the same
+  byte limit.
+
 ### Changed
 
 - Updated the Flox toolchain and the compatible Go, Python, Rust, and

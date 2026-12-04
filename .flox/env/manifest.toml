@@ -9,15 +9,15 @@ buf.version = "1.75.0"
 # satisfy alongside the exact toolchain pins below, so each resolves in
 # its own group. All three are standalone CLIs with no shared ABI to keep.
 buf.pkg-group = "buf"
-uv.pkg-path = "uv"
-uv.version = "0.13.7"
+uv.pkg-path = "flox/uv"
+uv.version = "0.13.10"
 uv.pkg-group = "uv"
 # Flox supplies the exact patched Go release go.mod declares, so nothing
 # downloads a toolchain at run time. The catalog's 1.27 line is its own
 # package, resolved in its own group; scripts/check_versions.py keeps this
 # version equal to go.mod's `go` directive.
 go.pkg-path = "go_1_27"
-go.version = "1.27.3"
+go.version = "1.27.4"
 go.pkg-group = "go"
 nodejs.pkg-path = "nodejs_26"
 nodejs.version = "26.13.1"

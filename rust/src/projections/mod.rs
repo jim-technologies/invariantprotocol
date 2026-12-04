@@ -5,6 +5,7 @@ pub mod grpc;
 pub mod http;
 pub(crate) mod http_client;
 pub mod mcp;
+mod mcp_http_modern;
 pub mod serve;
 
 pub use cli::cli_write;

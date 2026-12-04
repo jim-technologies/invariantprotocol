@@ -8,6 +8,7 @@ adds StreamGreet so we can exercise the streaming path end-to-end.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import struct
 
@@ -24,6 +25,9 @@ from invariant import InvariantError, Server
 
 _MCP_ACCEPT = {"Accept": "application/json, text/event-stream"}
 _MCP_HEADERS = {**_MCP_ACCEPT, "MCP-Protocol-Version": "2025-11-25"}
+_MODERN_MCP_VERSION = "2026-07-28"
+_MODERN_VERSION_META = "io.modelcontextprotocol/protocolVersion"
+_MODERN_CLIENT_CAPABILITIES_META = "io.modelcontextprotocol/clientCapabilities"
 _MCP_INITIALIZE = {
     "jsonrpc": "2.0",
     "id": 1,
@@ -513,11 +517,16 @@ async def test_mcp_http_unary_tools_call(stream_server):
                     "jsonrpc": "2.0",
                     "id": 3,
                     "method": "tools/call",
-                    "params": {"name": "greet.v1.GreetService.Greet", "arguments": {"name": "World"}},
+                    "params": {
+                        "name": "greet.v1.GreetService.Greet",
+                        "arguments": {"name": "World"},
+                        "_meta": {"progressToken": 1},
+                    },
                 },
                 headers=_MCP_HEADERS,
             )
         result = r.json()["result"]
+        assert r.headers["content-type"] == "application/json"
         text = json.loads(result["content"][0]["text"])
         assert text["message"] == "Hi World"
     finally:
@@ -543,6 +552,175 @@ async def test_mcp_http_stream_tools_call_collects_chunks(stream_server):
             )
         result = r.json()["result"]
         assert len(result["content"]) == 3
+    finally:
+        await stream_server._stop_http()
+
+
+async def _read_mcp_event(lines):
+    assert await anext(lines) == "event: message"
+    payload = await anext(lines)
+    assert payload.startswith("data: ")
+    assert await anext(lines) == ""
+    return json.loads(payload.removeprefix("data: "))
+
+
+@pytest.mark.parametrize("completion", ["success", "disconnect", "deadline"])
+@pytest.mark.parametrize("version", ["2025-11-25", _MODERN_MCP_VERSION])
+async def test_mcp_http_sse_emits_progress_while_tool_is_waiting(completion, version):
+    proceed = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    class BlockingStreamServicer:
+        async def StreamGreet(self, request, context):
+            yield greet_pb2.GreetResponse(message="first\nvalue")
+            try:
+                await proceed.wait()
+            finally:
+                if context.cancelled():
+                    cancelled.set()
+            yield greet_pb2.GreetResponse(message="second")
+
+    server = Server.from_descriptor(DESCRIPTOR_PATH)
+    register_greet(server, BlockingStreamServicer())
+    port = await server._start_http(port=0)
+    headers = dict(_MCP_HEADERS)
+    if completion == "deadline":
+        headers["Connect-Timeout-Ms"] = "400"
+    progress_id = "progress\nwith newline"
+    method = "tools/call"
+    tool_name = "greet.v1.GreetService.StreamGreet"
+    meta = {"progressToken": progress_id}
+    if version == _MODERN_MCP_VERSION:
+        headers.update({"MCP-Protocol-Version": version, "Mcp-Method": method, "Mcp-Name": tool_name})
+        meta.update({_MODERN_VERSION_META: version, _MODERN_CLIENT_CAPABILITIES_META: {}})
+    try:
+        async with (
+            httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=5) as client,
+            client.stream(
+                "POST",
+                "/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": "stream-1",
+                    "method": method,
+                    "params": {"name": tool_name, "_meta": meta},
+                },
+                headers=headers,
+            ) as response,
+        ):
+            assert response.status_code == 200
+            assert response.headers["content-type"] == "text/event-stream"
+            assert response.headers["cache-control"] == "no-store"
+            assert "mcp-session-id" not in response.headers
+            lines = response.aiter_lines()
+            assert await _read_mcp_event(lines) == {
+                "jsonrpc": "2.0",
+                "method": "notifications/progress",
+                "params": {"progressToken": progress_id, "progress": 1},
+            }
+            # Dropping the response must reach the still-blocked application.
+            if completion == "disconnect":
+                await response.aclose()
+                await asyncio.wait_for(cancelled.wait(), timeout=5)
+                return
+
+            if completion == "success":
+                proceed.set()
+            terminal = await _read_mcp_event(lines)
+            if terminal.get("method") == "notifications/progress":
+                assert terminal["params"]["progress"] == 2
+                terminal = await _read_mcp_event(lines)
+            assert terminal["id"] == "stream-1"
+            result = terminal["result"]
+            if version == _MODERN_MCP_VERSION:
+                assert result["resultType"] == "complete"
+                assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == server.name
+            else:
+                assert "resultType" not in result
+            if completion == "success":
+                assert [json.loads(item["text"])["message"] for item in result["content"]] == [
+                    "first\nvalue",
+                    "second",
+                ]
+            else:
+                assert result["isError"] is True
+                assert result["error"]["code"] == "deadline_exceeded"
+                assert cancelled.is_set()
+            assert await anext(lines, None) is None
+    finally:
+        proceed.set()
+        await server._stop_http()
+
+
+async def test_mcp_http_modern_discovery_and_header_validation(stream_server):
+    def payload(method, version=_MODERN_MCP_VERSION, **params):
+        return {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": method,
+            "params": {"_meta": {_MODERN_VERSION_META: version, _MODERN_CLIENT_CAPABILITIES_META: {}}, **params},
+        }
+
+    headers = [
+        ("Accept", "application/json"),
+        ("Accept", "text/event-stream"),
+        ("MCP-Protocol-Version", _MODERN_MCP_VERSION),
+    ]
+    port = await stream_server._start_http(port=0)
+    try:
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+            discovery = await client.post(
+                "/mcp", headers=[*headers, ("Mcp-Method", "server/discover")], json=payload("server/discover")
+            )
+            assert discovery.status_code == 200
+            discovered = discovery.json()["result"]
+            assert discovered["supportedVersions"] == [_MODERN_MCP_VERSION, "2025-11-25"]
+            assert discovered["capabilities"] == {"tools": {}}
+            assert discovered["resultType"] == "complete"
+            assert (discovered["ttlMs"], discovered["cacheScope"]) == (0, "private")
+
+            tool_name = "greet.v1.GreetService.Greet"
+            encoded_name = base64.b64encode(tool_name.encode()).decode()
+            call = payload("tools/call", name=tool_name, arguments={"name": "SDK"})
+            method = ("Mcp-Method", "tools/call")
+            encoded = ("Mcp-Name", f"=?base64?{encoded_name}?=")
+            good = await client.post("/mcp", headers=[*headers, method, encoded], json=call)
+            assert good.status_code == 200
+            assert json.loads(good.json()["result"]["content"][0]["text"])["message"] == "Hi SDK"
+
+            for routing in (
+                [method],
+                [encoded],
+                [("Mcp-Method", "tools/list"), encoded],
+                [method, ("Mcp-Name", "wrong")],
+                [method, ("Mcp-Name", "=?base64?%?=")],
+                [method, encoded, ("Mcp-Name", "wrong")],
+                [method, encoded, ("MCP-Protocol-Version", "2025-11-25")],
+            ):
+                mismatch = await client.post("/mcp", headers=[*headers, *routing], json=call)
+                assert (mismatch.status_code, mismatch.json()["error"]["code"]) == (400, -32020)
+
+            wrong_version = await client.post(
+                "/mcp", headers=[*headers, method, encoded], json=payload("tools/call", "2025-11-25", name=tool_name)
+            )
+            assert (wrong_version.status_code, wrong_version.json()["error"]["code"]) == (400, -32020)
+            no_capabilities = await client.post(
+                "/mcp",
+                headers=[*headers, ("Mcp-Method", "tools/list")],
+                json=payload("tools/list", _meta={_MODERN_VERSION_META: _MODERN_MCP_VERSION}),
+            )
+            assert (no_capabilities.status_code, no_capabilities.json()["error"]["code"]) == (400, -32602)
+            unsupported = await client.post(
+                "/mcp",
+                headers={**_MCP_ACCEPT, "MCP-Protocol-Version": "2099-01-01", "Mcp-Method": "server/discover"},
+                json=payload("server/discover", "2099-01-01"),
+            )
+            assert (unsupported.status_code, unsupported.json()["error"]["code"]) == (400, -32022)
+            assert unsupported.json()["error"]["data"]["supported"] == discovered["supportedVersions"]
+            unknown = await client.post("/mcp", headers=[*headers, ("Mcp-Method", "ping")], json=payload("ping"))
+            assert (unknown.status_code, unknown.json()["error"]["code"]) == (404, -32601)
+            origin = await client.post("/mcp", headers=[*headers, method, encoded, ("Origin", "null")], json=call)
+            assert origin.status_code == 403
     finally:
         await stream_server._stop_http()
 

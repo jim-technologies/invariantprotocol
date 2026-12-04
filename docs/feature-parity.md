@@ -58,8 +58,10 @@ streaming; Go's standard API intentionally has separate unary and stream types.
   TypeScript's WHATWG Fetch host are examples; their narrower availability
   must be explicit but does not imply a server-runtime parity gap.
 
-The common MCP contract is the non-SSE tool-server subset of `2025-11-25`. The
-common HTTP contract is Connect on canonical full method paths, including four
+The common MCP contract includes the `2025-11-25` and `2026-07-28` HTTP tool
+profiles, with request-scoped progress events for a server-streaming tool and
+a bounded final result. Stdio uses the `2025-11-25` profile. The common HTTP
+contract is Connect on canonical full method paths, including four
 independent HTTP message limits and a reviewed metadata mapper. Native gRPC
 continues to use each language's normal transport controls and lifecycle.
 Projection tool identities are always `package.Service.Method`, and every JSON

@@ -403,13 +403,14 @@ native gRPC; registering the same function in both places intentionally runs it
 twice.
 
 ### MCP protocol compliance
-MCP uses JSON-RPC 2.0 and the stable `2025-11-25` protocol version. Key rules:
+MCP uses JSON-RPC 2.0 with `2025-11-25` on stdio and both `2025-11-25`
+and `2026-07-28` on HTTP. Key rules:
 - Requests without `id` are notifications — no response
 - Parse errors return a response with `null` id and error code `-32700`
 - Method not found returns error code `-32601`
 - Initialize requests require string `protocolVersion`, object `capabilities`,
   and `clientInfo` with string `name` and `version`; unsupported requested
-  versions negotiate to the sole supported `2025-11-25` version.
+  versions negotiate to `2025-11-25` for the initialize handshake.
 - Portable numeric request IDs are integers in the JavaScript-safe range
   `-(2^53-1)` through `2^53-1`; use strings for larger identifiers.
 - Stdio sessions track in-flight calls for `notifications/cancelled`.
@@ -594,11 +595,11 @@ Dependency roots and lockfiles:
   coverage), and `rust-analyzer`, `gcc` (libstdc++ for native Python wheels),
   the linters `golangci-lint`, `ruff`, `actionlint`, and `shellcheck`, the
   audit tools `gitleaks`, `cargo-audit`, and `govulncheck`, and `atlas`. Flox
-  installs the exact Go release `go.mod` declares (`go_1_27` 1.27.3), and
+  installs the exact Go release `go.mod` declares (`go_1_27` 1.27.4), and
   `make validate` fails when the two differ or when the manifest sets
   `GOTOOLCHAIN`, so no toolchain is downloaded at run time. Bump both together
   once the Flox catalog carries a new Go patch. The manifest pins Python
-  at 3.14.10, `buf` at 1.75.0, `nodejs` at 26.13.1, `uv` at 0.13.7, and the
+  at 3.14.10, `buf` at 1.75.0, `nodejs` at 26.13.1, `uv` at 0.13.10, and the
   Rust toolchain group at 1.98.1 (the crates declare `rust-version = "1.97"`);
   `.flox/env/manifest.lock` records the resolved build of every tool.
 - **`python/pyproject.toml` + `python/uv.lock`** — every Python runtime and dev
@@ -670,13 +671,18 @@ proxy projection catalogs.
 
 ## MCP Streamable HTTP transport
 
-The HTTP projection also serves the non-SSE MCP `2025-11-25` tool-server subset
-at `POST /mcp`. Clients must advertise both JSON and SSE in `Accept`, although
-Invariant responds with JSON. Initialization may omit `MCP-Protocol-Version`;
-subsequent requests must send the exact current version. Notifications and
-client responses return `202 Accepted` with no body, `GET /mcp` returns `405`,
-and an `Origin` header is rejected with `403`. Reuse the same dispatch helper
-as stdio; do not add a second tool registry.
+The HTTP projection also serves the MCP `2025-11-25` tool-server subset at
+`POST /mcp`. Clients must advertise both JSON and SSE in `Accept`. Initialization
+may omit `MCP-Protocol-Version`. Subsequent requests send the exact supported
+version. Notifications and client responses return an empty `202 Accepted`.
+`GET /mcp` returns `405`, and an `Origin` header is rejected with `403`. Use the
+same tool registry and dispatch helper for HTTP and stdio.
+All runtimes can respond with request-scoped SSE progress and one terminal
+JSON-RPC response. The caller opts in with `params._meta.progressToken` on a
+server-streaming tool call. Calls without a progress token use buffered JSON.
+The `2026-07-28` HTTP profile validates the protocol version, method, and tool
+name headers against the request body before dispatch. It serves
+`server/discover`, `tools/list`, and `tools/call` with per-request metadata.
 
 ## Intentional scope boundaries
 

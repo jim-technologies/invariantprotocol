@@ -43,7 +43,7 @@
       "go": {
         "pkg-path": "go_1_27",
         "pkg-group": "go",
-        "version": "1.27.3"
+        "version": "1.27.4"
       },
       "golangci-lint": {
         "pkg-path": "golangci-lint",
@@ -105,9 +105,9 @@
         "version": "3.54.0"
       },
       "uv": {
-        "pkg-path": "uv",
+        "pkg-path": "flox/uv",
         "pkg-group": "uv",
-        "version": "0.13.7"
+        "version": "0.13.10"
       }
     },
     "vars": {
@@ -217,93 +217,177 @@
       "priority": 5
     },
     {
-      "attr_path": "go_1_27",
+      "attr_path": "buf",
       "broken": false,
-      "derivation": "/nix/store/j1jvy5hyp5x6mrrasmjw8i3g0b6k6h2s-go-1.27.3.drv",
-      "description": "Go Programming language",
-      "install_id": "go",
-      "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "go-1.27.3",
-      "pname": "go_1_27",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T05:50:28.845742Z",
+      "derivation": "/nix/store/5p87yz62pvpq4jrgc785sr5wijv5104f-buf-1.75.0.drv",
+      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
+      "install_id": "buf",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "name": "buf-1.75.0",
+      "pname": "buf",
+      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "rev_count": 1108983,
+      "rev_date": "2026-11-05T10:58:29Z",
+      "scrape_date": "2026-11-08T05:45:38.059669Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "1.27.3",
+      "version": "1.75.0",
       "outputs_to_install": [
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/s5m10yz53f8778k4mi1irdqzy8iaqri1-go-1.27.3"
+        "out": "/nix/store/7dc7a9slffzl71ar44gxdkp8322kzwzy-buf-1.75.0"
       },
       "system": "aarch64-darwin",
-      "group": "go",
+      "group": "buf",
       "priority": 5
     },
     {
-      "attr_path": "go_1_27",
+      "attr_path": "buf",
       "broken": false,
-      "derivation": "/nix/store/4s0p9iaqyczl5hd1ky1f24rgc0pvp18x-go-1.27.3.drv",
-      "description": "Go Programming language",
-      "install_id": "go",
-      "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "go-1.27.3",
-      "pname": "go_1_27",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T06:26:17.254234Z",
+      "derivation": "/nix/store/07va5zbqmrkwwgs207l16cpqijg2f5bh-buf-1.75.0.drv",
+      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
+      "install_id": "buf",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "name": "buf-1.75.0",
+      "pname": "buf",
+      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "rev_count": 1108983,
+      "rev_date": "2026-11-05T10:58:29Z",
+      "scrape_date": "2026-11-08T06:10:02.640350Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "1.27.3",
+      "version": "1.75.0",
       "outputs_to_install": [
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/0940szmkaskjshd3z0gp2m2kfxcnc424-go-1.27.3"
+        "out": "/nix/store/gbdfc7gpdcal8wab28zivlx99an24lck-buf-1.75.0"
       },
       "system": "aarch64-linux",
-      "group": "go",
+      "group": "buf",
       "priority": 5
     },
     {
-      "attr_path": "go_1_27",
+      "attr_path": "buf",
       "broken": false,
-      "derivation": "/nix/store/4j90ccks30b6r79y4zp8lq8kcxgfxy3q-go-1.27.3.drv",
-      "description": "Go Programming language",
-      "install_id": "go",
-      "license": "BSD-3-Clause",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "name": "go-1.27.3",
-      "pname": "go_1_27",
-      "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
-      "rev_count": 1097682,
-      "rev_date": "2026-10-20T13:28:04Z",
-      "scrape_date": "2026-10-21T07:05:52.648041Z",
+      "derivation": "/nix/store/mmx53z7b8lhwv3dafcnwbfcvpqxh9b6y-buf-1.75.0.drv",
+      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
+      "install_id": "buf",
+      "license": "Apache-2.0",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "name": "buf-1.75.0",
+      "pname": "buf",
+      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
+      "rev_count": 1108983,
+      "rev_date": "2026-11-05T10:58:29Z",
+      "scrape_date": "2026-11-08T06:37:45.289530Z",
       "stabilities": [
-        "staging",
         "unstable"
       ],
       "unfree": false,
-      "version": "1.27.3",
+      "version": "1.75.0",
       "outputs_to_install": [
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/1fng2iqlx5y8rqvhjp9203mymzyny6cz-go-1.27.3"
+        "out": "/nix/store/rxpwhb4swl5bzlady2l3chihmrnrssk3-buf-1.75.0"
       },
       "system": "x86_64-linux",
-      "group": "go",
+      "group": "buf",
+      "priority": 5
+    },
+    {
+      "attr_path": "cargo-llvm-cov",
+      "broken": false,
+      "derivation": "/nix/store/k5gxxsxl92ndr61dii3j8ia455swllbi-cargo-llvm-cov-0.9.1.drv",
+      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
+      "install_id": "cargo-llvm-cov",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "cargo-llvm-cov-0.9.1",
+      "pname": "cargo-llvm-cov",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:32.997962Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.9.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/jf4gyv46cq5b7n9axik37iyf5mfchwr6-cargo-llvm-cov-0.9.1"
+      },
+      "system": "aarch64-darwin",
+      "group": "cargo-llvm-cov",
+      "priority": 5
+    },
+    {
+      "attr_path": "cargo-llvm-cov",
+      "broken": false,
+      "derivation": "/nix/store/s535jjylwn6a0842fj61m0x1pz48rfcc-cargo-llvm-cov-0.9.1.drv",
+      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
+      "install_id": "cargo-llvm-cov",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "cargo-llvm-cov-0.9.1",
+      "pname": "cargo-llvm-cov",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.377442Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.9.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/v86gqkxwnsxpp1i6i3q1y34x6dc73yn1-cargo-llvm-cov-0.9.1"
+      },
+      "system": "aarch64-linux",
+      "group": "cargo-llvm-cov",
+      "priority": 5
+    },
+    {
+      "attr_path": "cargo-llvm-cov",
+      "broken": false,
+      "derivation": "/nix/store/9ldza6y1ca6xnh30q6fzc62jc887dyf8-cargo-llvm-cov-0.9.1.drv",
+      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
+      "install_id": "cargo-llvm-cov",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "cargo-llvm-cov-0.9.1",
+      "pname": "cargo-llvm-cov",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.560032Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "0.9.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/bxmnrbka948map7mp29qzg8aygsf8izz-cargo-llvm-cov-0.9.1"
+      },
+      "system": "x86_64-linux",
+      "group": "cargo-llvm-cov",
       "priority": 5
     },
     {
@@ -484,6 +568,93 @@
       },
       "system": "x86_64-linux",
       "group": "govulncheck",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_26",
+      "broken": false,
+      "derivation": "/nix/store/q8dk9pwxcm64brf1wkddrk058blfgx4h-nodejs-26.13.1.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "nodejs-26.13.1",
+      "pname": "nodejs_26",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T05:47:33.302696Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "26.13.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/a1w6d4q0cvrih7vnk3spf274c8ds438i-nodejs-26.13.1"
+      },
+      "system": "aarch64-darwin",
+      "group": "nodejs",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_26",
+      "broken": false,
+      "derivation": "/nix/store/kkff4f100rdc0pc14ki0p2vxhkjvr24g-nodejs-26.13.1.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "nodejs-26.13.1",
+      "pname": "nodejs_26",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:14:10.608373Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "26.13.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/2i6qk0wimn4mzv16al4bf6n154axknrw-nodejs-26.13.1"
+      },
+      "system": "aarch64-linux",
+      "group": "nodejs",
+      "priority": 5
+    },
+    {
+      "attr_path": "nodejs_26",
+      "broken": false,
+      "derivation": "/nix/store/4c1vj0srpsnbqqcxz05z07yss8q4gcc2-nodejs-26.13.1.drv",
+      "description": "Event-driven I/O framework for the V8 JavaScript engine",
+      "install_id": "nodejs",
+      "license": "MIT",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "name": "nodejs-26.13.1",
+      "pname": "nodejs_26",
+      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
+      "rev_count": 1122823,
+      "rev_date": "2026-11-17T04:43:17Z",
+      "scrape_date": "2026-11-19T06:43:20.740856Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "26.13.1",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/d9i3p0ykvcz4f3jnpgjxmr7xa5yikibc-nodejs-26.13.1"
+      },
+      "system": "x86_64-linux",
+      "group": "nodejs",
       "priority": 5
     },
     {
@@ -843,267 +1014,6 @@
       },
       "system": "x86_64-linux",
       "group": "rust-toolchain",
-      "priority": 5
-    },
-    {
-      "attr_path": "buf",
-      "broken": false,
-      "derivation": "/nix/store/5p87yz62pvpq4jrgc785sr5wijv5104f-buf-1.75.0.drv",
-      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
-      "install_id": "buf",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
-      "name": "buf-1.75.0",
-      "pname": "buf",
-      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
-      "rev_count": 1108983,
-      "rev_date": "2026-11-05T10:58:29Z",
-      "scrape_date": "2026-11-08T05:45:38.059669Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "1.75.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/7dc7a9slffzl71ar44gxdkp8322kzwzy-buf-1.75.0"
-      },
-      "system": "aarch64-darwin",
-      "group": "buf",
-      "priority": 5
-    },
-    {
-      "attr_path": "buf",
-      "broken": false,
-      "derivation": "/nix/store/07va5zbqmrkwwgs207l16cpqijg2f5bh-buf-1.75.0.drv",
-      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
-      "install_id": "buf",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
-      "name": "buf-1.75.0",
-      "pname": "buf",
-      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
-      "rev_count": 1108983,
-      "rev_date": "2026-11-05T10:58:29Z",
-      "scrape_date": "2026-11-08T06:10:02.640350Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "1.75.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/gbdfc7gpdcal8wab28zivlx99an24lck-buf-1.75.0"
-      },
-      "system": "aarch64-linux",
-      "group": "buf",
-      "priority": 5
-    },
-    {
-      "attr_path": "buf",
-      "broken": false,
-      "derivation": "/nix/store/mmx53z7b8lhwv3dafcnwbfcvpqxh9b6y-buf-1.75.0.drv",
-      "description": "Create consistent Protobuf APIs that preserve compatibility and comply with design best-practices",
-      "install_id": "buf",
-      "license": "Apache-2.0",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
-      "name": "buf-1.75.0",
-      "pname": "buf",
-      "rev": "f9a75f41be3a74eab55d3a7679d34ad6cc0da977",
-      "rev_count": 1108983,
-      "rev_date": "2026-11-05T10:58:29Z",
-      "scrape_date": "2026-11-08T06:37:45.289530Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "1.75.0",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/rxpwhb4swl5bzlady2l3chihmrnrssk3-buf-1.75.0"
-      },
-      "system": "x86_64-linux",
-      "group": "buf",
-      "priority": 5
-    },
-    {
-      "attr_path": "cargo-llvm-cov",
-      "broken": false,
-      "derivation": "/nix/store/k5gxxsxl92ndr61dii3j8ia455swllbi-cargo-llvm-cov-0.9.1.drv",
-      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
-      "install_id": "cargo-llvm-cov",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "cargo-llvm-cov-0.9.1",
-      "pname": "cargo-llvm-cov",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T05:47:32.997962Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.9.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/jf4gyv46cq5b7n9axik37iyf5mfchwr6-cargo-llvm-cov-0.9.1"
-      },
-      "system": "aarch64-darwin",
-      "group": "cargo-llvm-cov",
-      "priority": 5
-    },
-    {
-      "attr_path": "cargo-llvm-cov",
-      "broken": false,
-      "derivation": "/nix/store/s535jjylwn6a0842fj61m0x1pz48rfcc-cargo-llvm-cov-0.9.1.drv",
-      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
-      "install_id": "cargo-llvm-cov",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "cargo-llvm-cov-0.9.1",
-      "pname": "cargo-llvm-cov",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T06:14:10.377442Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.9.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/v86gqkxwnsxpp1i6i3q1y34x6dc73yn1-cargo-llvm-cov-0.9.1"
-      },
-      "system": "aarch64-linux",
-      "group": "cargo-llvm-cov",
-      "priority": 5
-    },
-    {
-      "attr_path": "cargo-llvm-cov",
-      "broken": false,
-      "derivation": "/nix/store/9ldza6y1ca6xnh30q6fzc62jc887dyf8-cargo-llvm-cov-0.9.1.drv",
-      "description": "Cargo subcommand to easily use LLVM source-based code coverage",
-      "install_id": "cargo-llvm-cov",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "cargo-llvm-cov-0.9.1",
-      "pname": "cargo-llvm-cov",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T06:43:20.560032Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "0.9.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/bxmnrbka948map7mp29qzg8aygsf8izz-cargo-llvm-cov-0.9.1"
-      },
-      "system": "x86_64-linux",
-      "group": "cargo-llvm-cov",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_26",
-      "broken": false,
-      "derivation": "/nix/store/q8dk9pwxcm64brf1wkddrk058blfgx4h-nodejs-26.13.1.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "nodejs-26.13.1",
-      "pname": "nodejs_26",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T05:47:33.302696Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "26.13.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/a1w6d4q0cvrih7vnk3spf274c8ds438i-nodejs-26.13.1"
-      },
-      "system": "aarch64-darwin",
-      "group": "nodejs",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_26",
-      "broken": false,
-      "derivation": "/nix/store/kkff4f100rdc0pc14ki0p2vxhkjvr24g-nodejs-26.13.1.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "nodejs-26.13.1",
-      "pname": "nodejs_26",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T06:14:10.608373Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "26.13.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/2i6qk0wimn4mzv16al4bf6n154axknrw-nodejs-26.13.1"
-      },
-      "system": "aarch64-linux",
-      "group": "nodejs",
-      "priority": 5
-    },
-    {
-      "attr_path": "nodejs_26",
-      "broken": false,
-      "derivation": "/nix/store/4c1vj0srpsnbqqcxz05z07yss8q4gcc2-nodejs-26.13.1.drv",
-      "description": "Event-driven I/O framework for the V8 JavaScript engine",
-      "install_id": "nodejs",
-      "license": "MIT",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "nodejs-26.13.1",
-      "pname": "nodejs_26",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T06:43:20.740856Z",
-      "stabilities": [
-        "unstable"
-      ],
-      "unfree": false,
-      "version": "26.13.1",
-      "outputs_to_install": [
-        "out"
-      ],
-      "outputs": {
-        "out": "/nix/store/d9i3p0ykvcz4f3jnpgjxmr7xa5yikibc-nodejs-26.13.1"
-      },
-      "system": "x86_64-linux",
-      "group": "nodejs",
       "priority": 5
     },
     {
@@ -2327,30 +2237,118 @@
       "priority": 5
     },
     {
-      "attr_path": "uv",
+      "attr_path": "go_1_27",
       "broken": false,
-      "derivation": "/nix/store/ipr3li092s4gzyvsrckkpk5w5zbdpjhg-uv-0.13.7.drv",
-      "description": "Extremely fast Python package installer and resolver, written in Rust",
-      "install_id": "uv",
-      "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "uv-0.13.7",
-      "pname": "uv",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T05:47:33.812091Z",
+      "derivation": "/nix/store/fjig3i50qxzcivd4np9dp24q835nck18-go-1.27.4.drv",
+      "description": "Go Programming language",
+      "install_id": "go",
+      "license": "BSD-3-Clause",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "go-1.27.4",
+      "pname": "go_1_27",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T05:52:02.218415Z",
       "stabilities": [
         "unstable"
       ],
       "unfree": false,
-      "version": "0.13.7",
+      "version": "1.27.4",
       "outputs_to_install": [
-        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/1j8139vadw4sg5xx8wdcakbkc4rmsdlg-uv-0.13.7"
+        "out": "/nix/store/qrmxnhas12vyy551rv07zcwi6w91jykx-go-1.27.4"
+      },
+      "system": "aarch64-darwin",
+      "group": "go",
+      "priority": 5
+    },
+    {
+      "attr_path": "go_1_27",
+      "broken": false,
+      "derivation": "/nix/store/7flnsf55lyi93w9dg16qfq6ydhi84f4m-go-1.27.4.drv",
+      "description": "Go Programming language",
+      "install_id": "go",
+      "license": "BSD-3-Clause",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "go-1.27.4",
+      "pname": "go_1_27",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:21:12.233525Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.27.4",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/aaa80c8sj82cqbjr0k185w3d793fk97z-go-1.27.4"
+      },
+      "system": "aarch64-linux",
+      "group": "go",
+      "priority": 5
+    },
+    {
+      "attr_path": "go_1_27",
+      "broken": false,
+      "derivation": "/nix/store/rb6hcqm73yj8pcas875517gc3mbb8g2p-go-1.27.4.drv",
+      "description": "Go Programming language",
+      "install_id": "go",
+      "license": "BSD-3-Clause",
+      "locked_url": "https://github.com/flox/nixpkgs?rev=e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "name": "go-1.27.4",
+      "pname": "go_1_27",
+      "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+      "rev_count": 1132319,
+      "rev_date": "2026-11-29T00:24:59Z",
+      "scrape_date": "2026-11-30T06:54:37.684600Z",
+      "stabilities": [
+        "unstable"
+      ],
+      "unfree": false,
+      "version": "1.27.4",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/94mdpmz6bvm0mib9db3b2shbf4dlzlzf-go-1.27.4"
+      },
+      "system": "x86_64-linux",
+      "group": "go",
+      "priority": 5
+    },
+    {
+      "attr_path": "uv",
+      "broken": false,
+      "derivation": "/nix/store/vv06w92k5cp9057n1971x8b74z08wz9a-uv-0.13.10.drv",
+      "description": "Extremely fast Python package installer and resolver, written in Rust",
+      "install_id": "uv",
+      "license": "[ Apache-2.0, MIT ]",
+      "locked_url": "https://github.com/flox/floxenvs?rev=7bc1e014219a9c81bef23f99fa3fbdca9abae0f4",
+      "name": "uv-0.13.10",
+      "pname": "uv",
+      "rev": "7bc1e014219a9c81bef23f99fa3fbdca9abae0f4",
+      "rev_count": 32546,
+      "rev_date": "2026-11-25T01:00:22Z",
+      "scrape_date": "2026-12-01T14:23:09.459669798Z",
+      "stabilities": [
+        "unstable",
+        "stable",
+        "staging"
+      ],
+      "unfree": false,
+      "version": "0.13.10",
+      "outputs_to_install": [
+        "out"
+      ],
+      "outputs": {
+        "out": "/nix/store/hmq4jrh5qc9p9vg0gn2a1d99ximmrsk5-uv-0.13.10"
       },
       "system": "aarch64-darwin",
       "group": "uv",
@@ -2359,28 +2357,29 @@
     {
       "attr_path": "uv",
       "broken": false,
-      "derivation": "/nix/store/4k33y8rfnqrc8zhdb9cai1fcs95vz5aa-uv-0.13.7.drv",
+      "derivation": "/nix/store/71ajixba7q4sx2m828m6vywd1q0rrxzw-uv-0.13.10.drv",
       "description": "Extremely fast Python package installer and resolver, written in Rust",
       "install_id": "uv",
       "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "uv-0.13.7",
+      "locked_url": "https://github.com/flox/floxenvs?rev=7bc1e014219a9c81bef23f99fa3fbdca9abae0f4",
+      "name": "uv-0.13.10",
       "pname": "uv",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T06:14:10.894839Z",
+      "rev": "7bc1e014219a9c81bef23f99fa3fbdca9abae0f4",
+      "rev_count": 32546,
+      "rev_date": "2026-11-25T01:00:22Z",
+      "scrape_date": "2026-12-01T14:23:09.459671749Z",
       "stabilities": [
-        "unstable"
+        "unstable",
+        "stable",
+        "staging"
       ],
       "unfree": false,
-      "version": "0.13.7",
+      "version": "0.13.10",
       "outputs_to_install": [
-        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/pc36l7rbyvx50sv6wm1y08wkw8qj2bqp-uv-0.13.7"
+        "out": "/nix/store/s43xxp3xdnzfc8xwngsqg4mp2lh8hppj-uv-0.13.10"
       },
       "system": "aarch64-linux",
       "group": "uv",
@@ -2389,28 +2388,29 @@
     {
       "attr_path": "uv",
       "broken": false,
-      "derivation": "/nix/store/6shyz8kv0a3bpvq7yba4zl8b2lff6amn-uv-0.13.7.drv",
+      "derivation": "/nix/store/5ya7d7pqcpcwrsx7hmlccljawmsl5v50-uv-0.13.10.drv",
       "description": "Extremely fast Python package installer and resolver, written in Rust",
       "install_id": "uv",
       "license": "[ Apache-2.0, MIT ]",
-      "locked_url": "https://github.com/flox/nixpkgs?rev=04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "name": "uv-0.13.7",
+      "locked_url": "https://github.com/flox/floxenvs?rev=7bc1e014219a9c81bef23f99fa3fbdca9abae0f4",
+      "name": "uv-0.13.10",
       "pname": "uv",
-      "rev": "04906337b6d53e8bb0eaf0470ae9f070a4d4eb55",
-      "rev_count": 1122823,
-      "rev_date": "2026-11-17T04:43:17Z",
-      "scrape_date": "2026-11-19T06:43:20.990354Z",
+      "rev": "7bc1e014219a9c81bef23f99fa3fbdca9abae0f4",
+      "rev_count": 32546,
+      "rev_date": "2026-11-25T01:00:22Z",
+      "scrape_date": "2026-12-01T14:23:09.459677202Z",
       "stabilities": [
-        "unstable"
+        "unstable",
+        "stable",
+        "staging"
       ],
       "unfree": false,
-      "version": "0.13.7",
+      "version": "0.13.10",
       "outputs_to_install": [
-        "out",
         "out"
       ],
       "outputs": {
-        "out": "/nix/store/9nvvwcmpp4vg28biqg9jhrlnvijwilwj-uv-0.13.7"
+        "out": "/nix/store/cpbaaqcik8s6d67s9rh6qk30cd1gyb0v-uv-0.13.10"
       },
       "system": "x86_64-linux",
       "group": "uv",

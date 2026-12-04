@@ -600,15 +600,15 @@ match the origin and path it connects to.
   HTTP is cancelled only by closing its connection or by its
   `Connect-Timeout-Ms` deadline: each `POST /mcp` is stateless, so a later
   `notifications/cancelled` cannot reach it.
-- **MCP clients.** Invariant serves the stateless, JSON-only MCP `2025-11-25`
-  tool-server subset. Clients list both `application/json` and
-  `text/event-stream` in `Accept` and send `MCP-Protocol-Version: 2025-11-25`
-  after initialization, as the official SDKs do. A `/mcp` request that carries
-  an `Origin` header receives `403` once it passes the hook, so browser pages,
-  including this application's own, cannot call `/mcp` directly. A client
-  pinned to a later MCP revision cannot connect; the default negotiation of
-  the official TypeScript SDK (1.32.2 and the 2.4.0 client) and Python SDK
-  (2.3.0) does.
+- **MCP clients.** The HTTP tool profiles are `2026-07-28` and `2025-11-25`.
+  Clients advertise `application/json` and `text/event-stream`. The modern
+  profile carries the protocol revision in the header and request `_meta`
+  and requires matching method and tool headers. The handshake profile
+  sends `MCP-Protocol-Version: 2025-11-25` after initialization. A progress
+  token on a server-streaming tool opts into request-scoped SSE with one
+  terminal result. A browser request with an `Origin` header receives `403`
+  after admission through the hook.
+  [MCP HTTP profiles](../README.md#mcp-streamable-http)
 
 ## Give an agent access
 

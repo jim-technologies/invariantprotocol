@@ -900,28 +900,35 @@ async def _serve_mcp_http(
     send,
     receive,
     server: Server,
-    headers: dict[str, str],
+    headers: _HTTPHeaders,
     scope: dict[str, Any],
 ) -> None:
     """Serve one MCP JSON-RPC request over POST /mcp.
 
     Reads one JSON-RPC envelope, dispatches through the shared mcp_dispatch,
-    and returns the JSON-RPC response. Accepted notifications and client
-    responses get a 202 with an empty body.
+    and returns JSON or a request-scoped stream. Accepted notifications and
+    client responses get a 202 with an empty body.
     """
     # Local import avoids a module-load cycle with the shared dispatcher.
     from invariant.projections.mcp import (
         _PROTOCOL_VERSION,
+        _error_result,
         _invalid_request_response,
         _is_client_response,
         _parse_json,
         mcp_dispatch,
     )
+    from invariant.projections.mcp_http_modern import (
+        is_modern_request,
+        modern_immediate_reply,
+        modern_result_fields,
+        modern_result_overhead,
+    )
 
     if "origin" in headers:
         await _send_status(send, 403)
         return
-    if not _accepts_mcp_response_types(headers.get("accept", "")):
+    if not _accepts_mcp_response_types(",".join(headers.values_for("accept"))):
         await _send_status(send, 406)
         return
     if not _match_content_type(headers.get("content-type", ""), "application/json"):
@@ -929,11 +936,14 @@ async def _serve_mcp_http(
         return
 
     context: ProjectionContext | None = None
+    stream: _MCPHTTPStream | None = None
+    result_fields: dict = {}
     try:
         timeout, deadline = _http_deadline(headers)
         context = _http_projection_context(server, scope, headers, deadline)
 
         async def execute():
+            nonlocal stream, result_fields
             body = await _read_body(receive, max_bytes=server._http_max_unary_request)
             _raise_if_deadline_expired(context, timeout)
             try:
@@ -953,23 +963,32 @@ async def _serve_mcp_http(
             if not isinstance(msg, dict):
                 return "status", 202
 
-            protocol_version = headers.get("mcp-protocol-version", "")
-            method = msg.get("method")
-            if (method == "initialize" and protocol_version not in ("", _PROTOCOL_VERSION)) or (
-                method != "initialize" and protocol_version != _PROTOCOL_VERSION
-            ):
-                return "status", 400
+            response_limit = server._http_max_unary_response
+            if is_modern_request(msg, headers):
+                result_fields = modern_result_fields(server, msg.get("method", ""))
+                if immediate := modern_immediate_reply(msg, headers):
+                    return "modern_reply", immediate
+                response_limit = max(1, response_limit - modern_result_overhead(result_fields))
+            else:
+                protocol_version = headers.get("mcp-protocol-version", "")
+                method = msg.get("method")
+                if (method == "initialize" and protocol_version not in ("", _PROTOCOL_VERSION)) or (
+                    method != "initialize" and protocol_version != _PROTOCOL_VERSION
+                ):
+                    return "status", 400
 
-            if _is_client_response(msg) or "id" not in msg:
-                return "status", 202
+                if _is_client_response(msg) or "id" not in msg:
+                    return "status", 202
 
             _raise_if_deadline_expired(context, timeout)
+            stream = _MCPHTTPStream.for_call(msg, send, context, server._http_max_unary_response)
             response = await _run_until_disconnect(
                 mcp_dispatch(
                     server,
                     msg,
                     context=context,
-                    max_response_bytes=server._http_max_unary_response,
+                    max_response_bytes=response_limit,
+                    progress=stream.progress if stream is not None else None,
                 ),
                 receive,
                 context,
@@ -980,6 +999,11 @@ async def _serve_mcp_http(
     except _HTTPDisconnectedError:
         return
     except Exception as error:
+        if stream is not None and stream.started:
+            response = _error_result(stream.request_id, as_invariant_error(error))
+            response["result"].update(result_fields)
+            await stream.finish(response)
+            return
         await _send_error(
             send,
             error,
@@ -991,17 +1015,25 @@ async def _serve_mcp_http(
         if context is not None:
             context.finish(cancelled=context.cancelled())
 
-    response_headers = _context_response_headers(context) if context is not None else ()
     if outcome == "status":
         await _send_status(send, value)
         return
+    status = 200
+    if outcome == "modern_reply":
+        status, value = value
+    if result_fields and value and "result" in value:
+        value["result"].update(result_fields)
+    if stream is not None and stream.started:
+        await stream.finish(value)
+        return
+    response_headers = _context_response_headers(context) if context is not None else ()
     if outcome == "response" and value is None:
         await _send_status(send, 202, extra_headers=response_headers)
         return
     try:
         await _send_json(
             send,
-            200,
+            status,
             value,
             extra_headers=response_headers if outcome == "response" else (),
             max_bytes=server._http_max_unary_response,
@@ -1012,6 +1044,104 @@ async def _serve_mcp_http(
             error,
             extra_headers=response_headers,
             max_bytes=server._http_max_unary_response,
+        )
+
+
+class _MCPHTTPStream:
+    _MAX_PROGRESS_TOKEN_BYTES = 1024
+    _PROGRESS_INTERVAL_SECONDS = 0.1
+
+    def __init__(self, send, context: ProjectionContext, request_id, token, max_bytes: int, fallback: bytes):
+        self._send = send
+        self._context = context
+        self.request_id = request_id
+        self._token = token
+        self._max_bytes = max_bytes
+        self._fallback = fallback
+        self._last_event: float | None = None
+        self.started = False
+        self._disconnected = False
+
+    @classmethod
+    def for_call(cls, msg: dict, send, context: ProjectionContext, max_bytes: int) -> _MCPHTTPStream | None:
+        from invariant.projections.mcp import _err, _valid_jsonrpc_id
+
+        params = msg.get("params")
+        if msg.get("method") != "tools/call" or not isinstance(params, dict):
+            return None
+        meta = params.get("_meta")
+        token = meta.get("progressToken") if isinstance(meta, dict) else None
+        fallback = json.dumps(_err(msg["id"], -32603, "MCP response failed")).encode()
+        if (
+            not _valid_jsonrpc_id(token)
+            or len(json.dumps(token).encode()) > cls._MAX_PROGRESS_TOKEN_BYTES
+            or len(fallback) > max_bytes
+        ):
+            return None
+        return cls(send, context, msg["id"], token, max_bytes, fallback)
+
+    async def progress(self, count: int) -> None:
+        if self._disconnected:
+            raise _HTTPDisconnectedError
+        now = time.monotonic()
+        if self._last_event is not None and now - self._last_event < self._PROGRESS_INTERVAL_SECONDS:
+            return
+        payload = json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "method": "notifications/progress",
+                "params": {"progressToken": self._token, "progress": count},
+            }
+        ).encode()
+        if len(payload) > self._max_bytes:
+            return
+        try:
+            if not self.started:
+                self.started = True
+                self._context.mark_initial_sent()
+                metadata = _encode_response_metadata(self._context.initial_metadata())
+                await self._send(
+                    {
+                        "type": "http.response.start",
+                        "status": 200,
+                        "headers": [
+                            (b"content-type", b"text/event-stream"),
+                            (b"cache-control", b"no-store"),
+                            (b"x-accel-buffering", b"no"),
+                            *(
+                                (name, value)
+                                for name, value in metadata
+                                if name not in {b"cache-control", b"x-accel-buffering"}
+                            ),
+                        ],
+                    }
+                )
+            self._last_event = now
+            await self._write(payload, more_body=True)
+        except OSError:
+            self._disconnected = True
+            self._context.mark_cancelled()
+            raise _HTTPDisconnectedError from None
+
+    async def finish(self, response: dict | None) -> None:
+        if self._disconnected:
+            return
+        try:
+            payload = json.dumps(response).encode() if response is not None else self._fallback
+        except ValueError, TypeError:
+            payload = self._fallback
+        try:
+            await self._write(payload if len(payload) <= self._max_bytes else self._fallback, more_body=False)
+        except OSError:
+            self._disconnected = True
+
+    async def _write(self, payload: bytes, *, more_body: bool) -> None:
+        await self._send(
+            {
+                "type": "http.response.body",
+                "body": b"event: message\ndata: " + payload + b"\n\n",
+                "more_body": more_body,
+            }
         )
 
 

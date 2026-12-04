@@ -234,6 +234,7 @@ type jsonRPCResponse struct {
 type jsonRPCError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 // parseMCPJSONRPC distinguishes malformed JSON from a syntactically valid
@@ -436,7 +437,7 @@ func (m *mcpSession) dispatch(ctx context.Context, req *jsonRPCRequest) *jsonRPC
 // Used by both the stdio session loop and the HTTP /mcp transport.
 // Returns nil for notifications (req.ID == nil).
 func (s *Server) mcpDispatch(ctx context.Context, req *jsonRPCRequest) *jsonRPCResponse {
-	response, _ := s.mcpDispatchWithResponseLimit(ctx, req, 0)
+	response, _ := s.mcpDispatchWithResponseLimit(ctx, req, 0, nil)
 	return response
 }
 
@@ -444,6 +445,7 @@ func (s *Server) mcpDispatchWithResponseLimit(
 	ctx context.Context,
 	req *jsonRPCRequest,
 	maxResponseBytes int64,
+	progress func(int) error,
 ) (*jsonRPCResponse, error) {
 	if req.ID == nil {
 		return nil, nil
@@ -461,7 +463,7 @@ func (s *Server) mcpDispatchWithResponseLimit(
 	case "tools/list":
 		return mcpOK(req.ID, map[string]any{"tools": s.ToolCatalog()}), nil
 	case "tools/call":
-		return s.toolsCall(ctx, req.ID, req.Params, maxResponseBytes)
+		return s.toolsCall(ctx, req.ID, req.Params, maxResponseBytes, progress)
 	case "ping":
 		return mcpOK(req.ID, map[string]any{}), nil
 	default:
@@ -473,6 +475,7 @@ func (s *Server) toolsCall(
 	ctx context.Context,
 	id, rawParams json.RawMessage,
 	maxResponseBytes int64,
+	progress func(int) error,
 ) (*jsonRPCResponse, error) {
 	var p struct {
 		Name      string          `json:"name"`
@@ -493,7 +496,7 @@ func (s *Server) toolsCall(
 	// Cancellation is wired up by run() before this goroutine started, so ctx
 	// already carries the per-request cancel.
 	if tool.ServerStreaming {
-		return s.toolsCallStream(ctx, id, tool, p.Arguments, maxResponseBytes)
+		return s.toolsCallStream(ctx, id, tool, p.Arguments, maxResponseBytes, progress)
 	}
 
 	text, err := s.invokeJSON(ctx, tool, p.Arguments)
@@ -520,6 +523,7 @@ func (s *Server) toolsCallStream(
 	tool *Tool,
 	argsJSON json.RawMessage,
 	maxResponseBytes int64,
+	progress func(int) error,
 ) (*jsonRPCResponse, error) {
 	req, err := s.newRequest(tool)
 	if err != nil {
@@ -567,6 +571,9 @@ func (s *Server) toolsCallStream(
 			encodedSize = nextSize
 		}
 		content = append(content, block)
+		if progress != nil {
+			return progress(len(content))
+		}
 		return nil
 	})
 	if limitExceeded {

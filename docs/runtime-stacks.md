@@ -75,14 +75,14 @@ interface, and they must not use a hidden in-memory gRPC transport.
   Prost/Tonic type graph, so Rust retains a narrow Axum Connect adapter. This
   decision should be revisited if the official implementation gains a stable
   Prost/Tonic adapter.
-- MCP support is deliberately the stable `2025-11-25` tool-server subset:
-  initialization, ping, tool discovery/calls, notifications, stdio cancellation
-  notifications, and non-SSE Streamable HTTP with cancellation and deadlines
-  scoped to the current request. Stateless HTTP does not retain a cross-request
-  cancellation registry. A second SDK-owned tool registry would duplicate
-  Invariant's dispatcher. If resources, prompts, tasks, sampling, or SSE are
-  added, re-evaluate the official MCP SDKs before expanding the local protocol
-  boundary.
+- MCP projects the same registered tools on the `2026-07-28` stateless HTTP
+  profile and the `2025-11-25` handshake profile. A server-streaming tool can
+  send request-scoped SSE progress and a final bounded JSON-RPC result.
+  Stdio supports the handshake profile and in-flight cancellation by
+  notification. HTTP cancellation follows the originating response stream
+  and deadline. A second SDK-owned tool registry would duplicate Invariant's
+  dispatcher. Re-evaluate official SDKs when adding new protocol capabilities.
+  [Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 
 These local boundaries are protocol adapters, not alternate application
 frameworks. Their behavioral tests cover method identity, locally generated

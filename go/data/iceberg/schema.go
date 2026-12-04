@@ -283,7 +283,11 @@ func mapType(dataType *datav1.DataType, path string) (iceberglib.Type, []*datav1
 		if err != nil {
 			return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("iceberg: field %q: %w", path, err)
 		}
-		return iceberglib.DecimalTypeOf(precision, scale), nil,
+		fieldType, err := iceberglib.DecimalTypeOf(precision, scale)
+		if err != nil {
+			return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("iceberg: field %q: %w", path, err)
+		}
+		return fieldType, nil,
 			datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED,
 			fmt.Sprintf("canonical decimal text is decoded into Iceberg decimal(%d, %d); precision and scale are preserved but the physical representation changes", precision, scale), nil
 	case *datav1.DataType_Uuid:
@@ -298,7 +302,11 @@ func mapType(dataType *datav1.DataType, path string) (iceberglib.Type, []*datav1
 		if err != nil {
 			return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("iceberg: field %q: %w", path, err)
 		}
-		return iceberglib.FixedTypeOf(width), nil,
+		fieldType, err := iceberglib.FixedTypeOf(width)
+		if err != nil {
+			return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("iceberg: field %q: %w", path, err)
+		}
+		return fieldType, nil,
 			datav1.MappingCompatibility_MAPPING_COMPATIBILITY_LOSSLESS,
 			fmt.Sprintf("exact-width protobuf bytes map losslessly to Iceberg fixed[%d]", width), nil
 	default:
@@ -352,8 +360,9 @@ func mapPrimitive(kind datav1.PrimitiveKind) (iceberglib.Type, datav1.MappingCom
 		return iceberglib.PrimitiveTypes.Int64, lossless, "protobuf signed 64-bit integer maps losslessly to Iceberg long", nil
 	case datav1.PrimitiveKind_PRIMITIVE_KIND_UINT64,
 		datav1.PrimitiveKind_PRIMITIVE_KIND_FIXED64:
-		return iceberglib.DecimalTypeOf(20, 0), datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_WIDENED,
-			"protobuf unsigned 64-bit integer maps to Iceberg decimal(20, 0), which contains its full domain", nil
+		fieldType, err := iceberglib.DecimalTypeOf(20, 0)
+		return fieldType, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_WIDENED,
+			"protobuf unsigned 64-bit integer maps to Iceberg decimal(20, 0), which contains its full domain", err
 	case datav1.PrimitiveKind_PRIMITIVE_KIND_INT32,
 		datav1.PrimitiveKind_PRIMITIVE_KIND_SFIXED32,
 		datav1.PrimitiveKind_PRIMITIVE_KIND_SINT32:

@@ -27,7 +27,7 @@ Repository = "https://github.com/jim-technologies/invariantprotocol"
 [dependency-groups]
 dev = [
     "grpcio-tools>=1.84.0",
-    "lancedb==0.41.0",
+    "lancedb==0.42.1",
     "pyarrow>=25.0.0",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
