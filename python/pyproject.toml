@@ -6,17 +6,17 @@ requires-python = ">=3.14"
 license = "Apache-2.0"
 classifiers = ["Private :: Do Not Upload"]
 dependencies = [
-    "protobuf>=7.35.1",
-    "grpcio>=1.84.0",
-    "grpcio-reflection>=1.84.0",
-    "googleapis-common-protos>=1.75.0",
-    "httpx>=0.28.1",
-    "uvicorn>=0.51.0",
-    "protovalidate>=2.0.0",
+    "protobuf>=7.36.2",
+    "grpcio>=1.86.0",
+    "grpcio-reflection>=1.86.0",
+    "googleapis-common-protos>=1.76.0",
+    "httpx>=0.29.0",
+    "uvicorn>=0.55.0",
+    "protovalidate>=2.1.0",
 ]
 
 [project.optional-dependencies]
-data = ["pyarrow>=25.0.0"]
+data = ["pyarrow>=26.0.1"]
 
 [project.scripts]
 invariant-check-proto-comments = "invariant.proto_comments:main"
@@ -26,23 +26,23 @@ Repository = "https://github.com/jim-technologies/invariantprotocol"
 
 [dependency-groups]
 dev = [
-    "grpcio-tools>=1.84.0",
+    "grpcio-tools>=1.86.0",
     "lancedb==0.42.1",
-    "pyarrow>=25.0.0",
-    "pytest>=9.1.1",
-    "pytest-asyncio>=1.4.0",
+    "pyarrow>=26.0.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
-    "mypy>=2.3.0",
+    "mypy>=2.4.1",
     "opentelemetry-instrumentation-httpx>=0.66b2",
     "opentelemetry-sdk>=1.45.1",
     "pip-audit>=2.10.1",
-    "types-grpcio>=1.83.0.20260730",
+    "types-grpcio>=1.85.0.20261122",
     "types-grpcio-reflection>=1.0.0.20260508",
-    "types-protobuf>=7.34.1.20260518",
+    "types-protobuf>=7.35.1.20261122",
 ]
 
 [build-system]
-requires = ["hatchling>=1.31.0"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

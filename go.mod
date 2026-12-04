@@ -10,8 +10,8 @@ require (
 	github.com/pb33f/go-yaml v0.2.0
 	github.com/pb33f/libopenapi v0.45.2
 	github.com/stretchr/testify v1.12.1
-	google.golang.org/genproto/googleapis/api v0.0.0-20261130183617-828f6ef09496
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20261130183617-828f6ef09496
+	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972
+	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
 )

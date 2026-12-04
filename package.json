@@ -51,12 +51,12 @@
     "@grpc/reflection": "^1.0.4"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
+    "@biomejs/biome": "^2.6.10",
     "@bufbuild/protoc-gen-es": "^2.17.0",
     "@grpc/proto-loader": "^0.8.1",
     "@types/node": "^24.19.2",
-    "@vitest/coverage-v8": "5.1.1",
+    "@vitest/coverage-v8": "5.1.2",
     "typescript": "^7.0.2",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   }
 }
