@@ -1,36 +1,21 @@
 # Runtime stack policy
 
-Invariant uses the smallest maintained, language-native stack that preserves
-one protobuf/gRPC programming model. A dependency is not preferred merely
-because it is newer or more feature-rich: it must be supported, idiomatic, and
-fit the canonical generated-service architecture.
+Invariant uses maintained, language-native stacks that preserve one
+protobuf/gRPC programming model. Prefer supported public APIs that fit its
+generated-service architecture.
 
 ## Architecture boundary
 
-Invariant uses a deliberately small ports-and-adapters architecture, not a
-ceremonial enterprise DDD layer stack:
+- Authored protobuf and generated service interfaces define the service contract.
+- Typed dispatch owns shared middleware, status, metadata, deadlines, and cancellation.
+- Native gRPC, HTTP/Connect, MCP, and CLI reach the service through typed dispatch.
+- Remote clients project upstream contracts. Callers own native gRPC connections.
+  HTTP transport ownership follows each language's client API.
+- The `SchemaBundle` model is shared by the compiler and Arrow, Parquet,
+  Iceberg, PostgreSQL, SQLite, and ClickHouse renderers.
 
-- authored protobuf plus generated service interfaces are the canonical service
-  contract;
-- registered typed dispatch is the application core and the only execution
-  path for shared middleware, status, metadata, deadlines, and cancellation;
-- native gRPC, HTTP/Connect, MCP, and CLI are inbound adapters over that core;
-- remote gRPC and HTTP clients are outbound adapters; gRPC connections remain
-  caller-owned, while HTTP transport ownership follows each language's
-  idiomatic client API; and
-- the schema compiler and its Arrow, Parquet, Iceberg, PostgreSQL, and
-  ClickHouse renderers form a separate data-schema boundary around the shared
-  `SchemaBundle` model.
-
-`Server` is the composition root and convenience facade, so it may construct
-adapters. An adapter must still re-enter the registered typed dispatch path; it
-must not introduce a second handler model or a hidden transport hop. There are
-no repository, aggregate, or use-case abstractions because this framework has
-no application business domain for them to model.
-
-Applications may still keep richer internal domain models behind their
-generated service implementations; Invariant governs contract projection, not
-the application's business-modeling strategy.
+`Server` composes the adapters. Application business rules and domain models
+live behind the generated service implementations.
 
 ## Selected stacks
 
@@ -41,13 +26,11 @@ the application's business-modeling strategy.
 | Rust | Tonic + Prost + Tokio/Tower | Axum, Reqwest client | Generated Tonic traits, clients, and servers are canonical. The code generator adds only the registration bridge needed to retain projection metadata; callers host extracted routes on Tonic. |
 | TypeScript | grpc-js + Protobuf-ES + Connect-ES | Connect-Node + Node HTTP; WHATWG Fetch `Request`/`Response` | A generated `DescService`, Connect-ES `ServiceImpl<T>`, and standard Connect `Interceptor` form the typed model; grpc-js remains the native gRPC transport. |
 
-Toolchains track supported stable releases. Production runtimes use an LTS
-line when the ecosystem distinguishes Current from LTS. Flox uses Node 26 LTS
-for development and CI, and the TypeScript package retains Node 24 as its
-supported baseline. Flox installs the
-exact Go release `go.mod` declares and the version check keeps the two equal,
-so the toolchain is never downloaded at run time; a Go security patch lands
-once the Flox catalog carries it.
+Toolchains track supported stable releases. Prefer an LTS line for production
+where the ecosystem provides one. The Flox manifest pins the development and
+CI toolchains. The TypeScript package manifest declares its supported Node
+baseline. Flox installs the exact Go release declared in `go.mod` and the
+version check keeps the two equal.
 
 ## Why some protocol boundaries remain local
 
@@ -67,14 +50,11 @@ interface, and they must not use a hidden in-memory gRPC transport.
 - connect-go is stable, but its generated handler interface is separate from a
   generated grpc-go server interface. Invariant keeps its narrow Connect wire
   adapter so the application implements only the grpc-go service.
-- Connect for Python is currently beta and generates a Connect-specific ASGI
-  service interface. Invariant keeps the grpcio servicer canonical and adapts
-  the supported Connect unary/server-streaming boundary directly.
-- The official pre-1.0 Connect Rust implementation currently generates Buffa
-  messages and service traits. Adopting it would replace or duplicate the
-  Prost/Tonic type graph, so Rust retains a narrow Axum Connect adapter. This
-  decision should be revisited if the official implementation gains a stable
-  Prost/Tonic adapter.
+- Connect for Python generates its own ASGI service interface. The Invariant
+  adapter uses the generated grpcio servicer for unary and server streaming.
+- Connect for Rust generates Buffa messages and service traits. The Invariant
+  Axum adapter uses the generated Prost messages and Tonic traits. Revisit
+  this decision if the official implementation gains a stable Prost/Tonic adapter.
 - MCP projects the same registered tools on the `2026-07-28` stateless HTTP
   profile and the `2025-11-25` handshake profile. A server-streaming tool can
   send request-scoped SSE progress and a final bounded JSON-RPC result.
@@ -84,16 +64,29 @@ interface, and they must not use a hidden in-memory gRPC transport.
   dispatcher. Re-evaluate official SDKs when adding new protocol capabilities.
   [Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 
-These local boundaries are protocol adapters, not alternate application
-frameworks. Their behavioral tests cover method identity, locally generated
-message types, status/details, metadata, deadlines, cancellation, limits, and
-current wire requirements. Descriptor-only remote adapters may use dynamic
-protobuf messages at their boundary.
+Behavioral tests cover method identity, locally generated message types,
+status and details, metadata, deadlines, cancellation, limits, and wire
+requirements. Descriptor-only remote adapters may use dynamic protobuf
+messages at their boundary.
 
 `make connect-interop` complements those runtime tests with one black-box
 official-client check. Connect-ES calls the Go, Python, and Rust HTTP
 projections over ephemeral HTTP/1.1 listeners using both JSON and binary
 encoding, covering unary success, server streaming, and a canonical error.
+
+## Host invariants
+
+The TypeScript Node and Fetch adapters share routing and dispatch. For every
+in-mount request except GET health probes, the host resolves `contextValues`
+once before body parsing and MCP policy checks. The callback returns fresh
+context and can derive trusted identity and metadata for that request.
+
+On Node, the host resumes an incomplete upload after a buffered response and
+closes the HTTP/1.1 connection after a streamed response if the upload is
+incomplete. The Fetch host bounds request-body drain and retains the request
+through cleanup. Both hosts map disconnect to cancellation. Keep these
+lifetime rules when changing routing or body handling. See the
+[Next.js host guide](nextjs.md) for App Router mounting.
 
 ## Dependency rules
 
@@ -111,3 +104,22 @@ encoding, covering unary success, server streaming, and a canonical error.
 
 The cross-language semantic release gate is documented in
 [feature parity](feature-parity.md).
+
+## Outbound HTTP response policy
+
+Python response observers receive sanitized original and final URLs. On a
+successful response they can read the exact ETag via the Latin-1 mapping of
+`response.metadata["etag"]` (also in `response.headers["etag"]`). A
+`google.api.HttpBody` additionally carries the original ETag bytes in the
+generated `invariant.v1.HttpEntityTag` extension. Reuse those bytes as the
+next `If-None-Match` value. A 304 response is visible with an empty body.
+
+Set `ChannelOptions(classify_response_refusal=...)` for a provider whose HTTP
+error body signals a terminal refusal. The synchronous predicate receives the
+method path, HTTP status, and complete body up to 4096 bytes. A match stops
+retries and returns the fixed `HTTP_PROVIDER_REFUSAL` reason. The body stays
+inside the predicate. Connect clients can allow exact `(domain, reason)`
+pairs via `connect_error_reasons` for recovery decisions. Remote ErrorInfo
+messages and metadata stay private. Bare HTTP 5xx maps to `UNAVAILABLE` by
+default. `gateway_only_http_fallback=True` restricts that fallback to 502–504
+and 520–524.
