@@ -19,8 +19,9 @@ Start with the authored `.proto`, the registered service, and the
   into shared dispatch. **Outbound adapters** use generated or
   descriptor-driven clients. Native hosts own listeners, TLS, and transport
   options. Keep application business logic in the caller's typed service.
-- Use `package.Service.Method` for tools, CLI, and in-process calls, and
-  `/{package.Service}/{Method}` for native RPC routes. Emit canonical
+- Use `package.Service.Method` to identify tools and in-process calls, and
+  `/{package.Service}/{Method}` for RPC routes. The CLI takes the fully
+  qualified service and method as separate arguments. Emit canonical
   ProtoJSON, including each field's `json_name` and string-encoded
   64-bit integers. Keep Connect routing on canonical method paths.
 - Freeze configuration and generated registration at the first serving or

@@ -107,6 +107,20 @@ implementation directly. Programs that need Invariant's validation or
 interceptors can use the in-process `invoke` and `invoke_stream` equivalents
 without opening a network connection.
 
+## Call from the shell
+
+After wiring the CLI projection into your executable, pass the fully qualified
+service and method as separate arguments. `-r` accepts inline ProtoJSON or a
+request file with a `.json`, `.binpb`, or `.pb` extension.
+
+~~~sh
+./greeter greet.v1.GreetService Greet -r '{"name":"Ada"}'
+~~~
+
+Use `--help` to list registered commands. Go, Python, and Rust provide CLI
+writers that flush each stream message. TypeScript's `runCli` returns the
+complete output string.
+
 ## MCP Streamable HTTP
 
 Send one JSON-RPC message to `POST /mcp`. Set `Content-Type: application/json`
@@ -119,9 +133,8 @@ and tool-call `Mcp-Name` must match the body. The supported handshake profile
 with `initialize`. See the
 [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
 
-Given a registered server-streaming tool, request progress with
-`params._meta.progressToken`. Use a string or JavaScript-safe integer.
-For example:
+The following call requests progress from a registered server-streaming tool
+with `params._meta.progressToken`. Use a string or JavaScript-safe integer.
 
 ```sh
 curl --no-buffer http://127.0.0.1:8080/mcp \
@@ -146,13 +159,13 @@ curl --no-buffer http://127.0.0.1:8080/mcp \
   }'
 ```
 
-An SSE response sends request-scoped `notifications/progress` counts and
-one final JSON-RPC response with the call ID. Result content is accumulated
-within the same aggregate limit as buffered MCP. Keep clients attached to
-that response while the call runs. Closing it cancels the work. Stdio
-supports in-flight cancellation notifications. The endpoint provides no
-session ID, GET stream, or replay cursor. Cross-request subscriptions and
-server-to-client interactions sit outside the tool profile.
+SSE starts when a server-streaming tool with a progress token yields its
+first message. Unary calls and failures before the stream starts return JSON.
+SSE sends request-scoped `notifications/progress` counts and one final
+JSON-RPC reply with the call ID. Its accumulated result uses the same limit
+as buffered MCP. Closing the originating response cancels the work. Stdio
+supports in-flight cancellation notifications. `/mcp` accepts only POST
+and uses no session ID or replay cursor.
 
 The MCP endpoint rejects requests with an `Origin` header by default.
 Use host authentication and authorization before exposing discovery or
