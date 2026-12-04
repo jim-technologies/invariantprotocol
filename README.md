@@ -20,22 +20,22 @@ behavior and ecosystem-specific adapters.
 
 ## Install
 
-Install Invariant packages from Git. Replace `COMMIT_SHA` with the revision
-you want to use. All packages and protocol artifacts share one repository tag
-per release.
+Invariant packages are distributed only from Git. All four SDKs and their protocol artifacts
+share one repository tag per release. Use the same Git revision across
+languages. The current release is `v0.17.1`.
 
 ```sh
-go get github.com/jim-technologies/invariantprotocol/go@COMMIT_SHA
-pip install "invariant-protocol @ git+https://github.com/jim-technologies/invariantprotocol.git@COMMIT_SHA#subdirectory=python"
-npm install --allow-git=root "github:jim-technologies/invariantprotocol#COMMIT_SHA"
+go get github.com/jim-technologies/invariantprotocol/go@v0.17.1
+pip install "invariant-protocol @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.17.1#subdirectory=python"
+npm install --allow-git=root "github:jim-technologies/invariantprotocol#v0.17.1"
 ```
 
 ```toml
 [dependencies]
-invariant-protocol = { git = "https://github.com/jim-technologies/invariantprotocol.git", rev = "COMMIT_SHA" }
+invariant-protocol = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.17.1" }
 
 [build-dependencies]
-invariant-protocol-codegen = { git = "https://github.com/jim-technologies/invariantprotocol.git", rev = "COMMIT_SHA" }
+invariant-protocol-codegen = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.17.1" }
 ```
 
 The Go module is the repository root. The public Go runtime import ends in
