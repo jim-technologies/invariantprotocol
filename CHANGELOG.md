@@ -27,6 +27,11 @@ but never silent wire-behavior regressions.
   TypeScript dependency locks. The LanceDB qualification now uses LanceDB
   0.42.1 and PyArrow 26.0.1.
 
+### Security
+
+- Reject ambiguous MCP routing metadata and malformed media weights. Report
+  generic parse errors without exposing decoder internals.
+
 ### Fixed
 
 - The TypeScript HTTP core applies Connect deadlines while reading the

@@ -22,7 +22,8 @@ behavior and ecosystem-specific adapters.
 
 Invariant packages are distributed only from Git. All four SDKs and their protocol artifacts
 share one repository tag per release. Use the same Git revision across
-languages. The current release is `v0.17.1`.
+languages. The current tagged release is `v0.17.1`. For the Streamable HTTP
+features described below, use a Git commit that includes the new MCP transport.
 
 ```sh
 go get github.com/jim-technologies/invariantprotocol/go@v0.17.1
