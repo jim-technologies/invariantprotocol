@@ -6,7 +6,7 @@ a47f20043f187adf2e58b46c9913948670953faeed4cfd71f8a5b8dbad4a5b79  scripts/covera
 36a36ed4cb7651f9d751b16320aae6236e135754565c170efc3893dd2a149393  .flox/env.json (bytes)
 44400c4599bf3245831dfddb5986c77af5c1115945a06b53d1e3aeb9e29bcf9a  .flox/env/manifest.toml (bytes)
 a7306d435264f60c9ca017aea5b4a7aefe75b3e7dda0f1aa3c6d4c82578330c4  Makefile (bytes)
-b66f6bca893a43d75b43f940c319a7b9676852988caeeb7eb69e01a5a1729d74  package.json (bytes)
+ec05ecd9b21c482d3790f973b43d56786e14d4d8cb9bad0ecd59220d01047188  package.json (bytes)
 29f1e4f4785bb99ce903006b2aa38702a1528e8695422ea9a52f99e002189abe  go.mod (paths)
 18f60a43a141f65c81c6c75a0a9a4b70579e5ff8a51c94bf4b594cc3fd4a926f  python/pyproject.toml (pytest and coverage tables)
 a9f1b8fe126ffbf58a02c32be43815c26ad60d7891815bb55e8a95771bbb92d0  typescript/vitest.config.ts (bytes)

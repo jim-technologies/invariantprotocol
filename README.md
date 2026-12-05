@@ -7,34 +7,34 @@ Rust, and TypeScript.
 ## Install
 
 Invariant packages are distributed only from Git. Use one revision across
-languages. These examples use the latest tagged release, `v0.17.1`.
+languages. These examples use `v0.18.0`.
 
 **Go**
 
 ```sh
-go get github.com/jim-technologies/invariantprotocol/go@v0.17.1
+go get github.com/jim-technologies/invariantprotocol/go@v0.18.0
 ```
 
 **Python**
 
 ```sh
-pip install "invariant-protocol @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.17.1#subdirectory=python"
+pip install "invariant-protocol @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.18.0#subdirectory=python"
 ```
 
 **TypeScript**
 
 ```sh
-npm install --allow-git=root "github:jim-technologies/invariantprotocol#v0.17.1"
+npm install --allow-git=root "github:jim-technologies/invariantprotocol#v0.18.0"
 ```
 
 **Rust**
 
 ```toml
 [dependencies]
-invariant-protocol = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.17.1" }
+invariant-protocol = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.18.0" }
 
 [build-dependencies]
-invariant-protocol-codegen = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.17.1" }
+invariant-protocol-codegen = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.18.0" }
 ```
 
 ## Serve a contract
@@ -57,7 +57,7 @@ buf generate descriptor.binpb
 | Remote proxies | Unary calls through gRPC or HTTP |
 
 The [serving guide](docs/serving.md) shows registration in all four languages.
-It also documents the unreleased MCP HTTP profile and request-scoped SSE.
+It also documents MCP HTTP profiles and request-scoped SSE.
 See the [changelog](CHANGELOG.md) for tagged availability.
 
 ## Learn more

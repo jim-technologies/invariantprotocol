@@ -8,36 +8,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is pre-1.0 so 0.x minor releases may include deliberate API changes,
 but never silent wire-behavior regressions.
 
-## Unreleased
+## v0.18.0 — 2026-12-04
 
 ### Added
 
-- All runtimes serve the MCP `2026-07-28` HTTP tool profile with discovery,
-  per-request metadata validation, and the existing registered tools. HTTP
-  also accepts the `2025-11-25` initialize flow.
-- On either supported MCP HTTP revision, opted-in server-streaming tool calls
-  can send request-scoped SSE progress before the terminal JSON-RPC result.
-  Closing the response cancels the call, and buffered results retain the same
-  byte limit.
-
-### Changed
-
-- Run cached Go tests in the everyday gate. Release and CI require uncached Go tests, reviewed gate pins, and trusted test-count floors.
-- Updated the Flox toolchain and the compatible Go, Python, Rust, and
-  TypeScript dependency locks. The LanceDB qualification now uses LanceDB
-  0.42.1 and PyArrow 26.0.1.
+- Serve MCP HTTP profile `2026-07-28` in Go, Python, Rust, and TypeScript.
+  Clients using the `2025-11-25` initialization flow remain supported.
+- Stream progress with Server-Sent Events for opt-in MCP server-streaming
+  tools. Apply response limits to the final JSON-RPC result and cancel the
+  call when the client closes the response.
 
 ### Security
 
-- Reject ambiguous MCP routing metadata and malformed media weights. Report
-  generic parse errors without exposing decoder internals.
+- Reject ambiguous MCP routing metadata and malformed media weights.
+  Return generic parse errors without exposing decoder internals.
 
 ### Fixed
 
-- The TypeScript HTTP core applies Connect deadlines while reading the
-  request body. The Node host sends early responses before draining the
-  remaining upload, including with connect-node 2.3, so a client waiting
-  for the deadline response can receive it while its upload is paused.
+- Honor Connect deadlines during TypeScript request-body reads. The Node
+  host sends early responses before draining the rest of an upload.
+- Propagate Iceberg decimal and fixed-width type construction errors.
+
+### Changed
+
+- Update the pinned Flox toolchain, including Node 26.14.0 and Rust 1.99.1,
+  and refresh the Go, Python, Rust, and TypeScript dependency locks.
+- Qualify the Arrow bridge against LanceDB 0.42.1 and PyArrow 26.0.1.
+- Cache Go tests in the everyday gate. Release and CI validation run
+  uncached Go tests with the trusted test-count floors.
 
 ## v0.17.1 — 2026-11-24
 
