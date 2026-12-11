@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 the project is pre-1.0 so 0.x minor releases may include deliberate API changes,
 but never silent wire-behavior regressions.
 
+## [Unreleased]
+
+- Update the locked Rust serde_json dependency to 1.0.157.
+
 ## v0.18.0 — 2026-12-04
 
 ### Added
