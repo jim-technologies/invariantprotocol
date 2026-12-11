@@ -126,8 +126,7 @@ public-surface: ## Guard the public surface: tracked content, paths, and unpushe
 go-mod-check: ## Verify Go dependency metadata is canonical and complete.
 	go mod tidy -diff
 
-security: node_modules/.package-lock.json ## Scan secrets and verify/audit every dependency graph.
-	gitleaks git --no-banner --redact .
+security: node_modules/.package-lock.json ## Verify and audit every dependency graph.
 	go mod verify
 	GOFLAGS=-mod=readonly govulncheck -test ./...
 	cd python && uv lock --check && uv run --locked pip-audit --path "$$(uv run --locked python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"

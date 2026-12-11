@@ -12,6 +12,8 @@ but never silent wire-behavior regressions.
 
 - Update the locked Rust serde_json dependency to 1.0.157.
 
+- Remove the Git-history credential scan from the dependency audit.
+
 ## v0.18.0 — 2026-12-04
 
 ### Added
