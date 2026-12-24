@@ -27,7 +27,7 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 use prost::Message;
 use prost_reflect::DynamicMessage;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::future::Future;
 use std::sync::Arc;
@@ -46,24 +46,70 @@ pub const CONNECT_TIMEOUT_HEADER: &str = "connect-timeout-ms";
 const CONNECT_CONTROL_MAX: usize = 1024 * 1024;
 const RESOURCE_EXHAUSTED_END_STREAM: &[u8] = br#"{"error":{"code":"resource_exhausted"}}"#;
 
+/// Options controlling the HTTP/Connect router mounted by
+/// [`http_router_with_options`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpRouterOptions {
+    /// Mount the MCP Streamable HTTP endpoint at `/mcp`. Defaults to `true`.
+    pub enable_mcp: bool,
+    /// Lowercase header names to emit without the `"trailer-"` prefix on unary
+    /// Connect HTTP error responses when present in `tonic::Status::metadata()`.
+    pub unprefixed_error_headers: Vec<String>,
+}
+
+impl Default for HttpRouterOptions {
+    fn default() -> Self {
+        Self {
+            enable_mcp: true,
+            unprefixed_error_headers: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct HttpRouterState {
+    server: Arc<Server>,
+    unprefixed_error_headers: Arc<BTreeSet<String>>,
+}
+
 /// Build the axum `Router` mounting all Connect tool endpoints + catalog +
 /// health + MCP HTTP transport. Mount under any prefix via `Router::nest`.
 pub fn http_router(server: Arc<Server>) -> Router {
+    http_router_with_options(server, HttpRouterOptions::default())
+}
+
+/// Build the axum `Router` with explicit [`HttpRouterOptions`]. Mount under
+/// any prefix via `Router::nest`.
+pub fn http_router_with_options(server: Arc<Server>, options: HttpRouterOptions) -> Router {
     server.freeze();
     let mut router = Router::new()
         .route("/", get(catalog_handler))
         .route("/__invariant/tools", get(catalog_handler))
         .route("/__invariant/descriptor.binpb", get(descriptor_handler))
         .route("/healthz", get(health_handler))
-        .route("/readyz", get(health_handler))
-        .route("/mcp", any(mcp_http_handler));
+        .route("/readyz", get(health_handler));
+
+    if options.enable_mcp {
+        router = router.route("/mcp", any(mcp_http_handler));
+    }
 
     for tool in server.tools_snapshot() {
         let path = format!("/{}/{}", tool.service_full_name, tool.method_name);
         router = router.route(&path, post(tool_handler));
     }
 
-    router.fallback(not_found).with_state(server)
+    let state = HttpRouterState {
+        server,
+        unprefixed_error_headers: Arc::new(
+            options
+                .unprefixed_error_headers
+                .into_iter()
+                .map(|header| header.to_ascii_lowercase())
+                .collect(),
+        ),
+    };
+
+    router.fallback(not_found).with_state(state)
 }
 
 /// Bind a `TcpListener` and serve forever. Honours ctx via tokio cancellation —
@@ -76,13 +122,13 @@ pub async fn serve_http(server: Arc<Server>, port: u16) -> std::io::Result<()> {
 
 // ---------- handlers ----------
 
-async fn catalog_handler(State(server): State<Arc<Server>>) -> impl IntoResponse {
-    let catalog = server.tool_catalog();
+async fn catalog_handler(State(state): State<HttpRouterState>) -> impl IntoResponse {
+    let catalog = state.server.tool_catalog();
     json_response(StatusCode::OK, &json!({"tools": catalog}))
 }
 
-async fn descriptor_handler(State(server): State<Arc<Server>>) -> impl IntoResponse {
-    let bytes = server.parsed().raw_fds.clone();
+async fn descriptor_handler(State(state): State<HttpRouterState>) -> impl IntoResponse {
+    let bytes = state.server.parsed().raw_fds.clone();
     (
         StatusCode::OK,
         [(
@@ -102,7 +148,8 @@ async fn not_found() -> impl IntoResponse {
     error_response(&Status::not_found("not found"))
 }
 
-async fn mcp_http_handler(State(server): State<Arc<Server>>, mut req: Request) -> Response {
+async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request) -> Response {
+    let server = state.server;
     if req.headers().contains_key(header::ORIGIN) {
         return (StatusCode::FORBIDDEN, "").into_response();
     }
@@ -428,7 +475,8 @@ fn mcp_empty_response(status: StatusCode) -> Response {
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "").into_response())
 }
 
-async fn tool_handler(State(server): State<Arc<Server>>, req: Request) -> Response {
+async fn tool_handler(State(state): State<HttpRouterState>, req: Request) -> Response {
+    let server = state.server;
     if req.method() != Method::POST {
         return (StatusCode::METHOD_NOT_ALLOWED, "").into_response();
     }
@@ -501,7 +549,11 @@ async fn tool_handler(State(server): State<Arc<Server>>, req: Request) -> Respon
 
     match resp {
         Ok(response) => encode_response(response, proto_request, limits.unary_response),
-        Err(s) => error_response_with_limit(&s, limits.unary_response),
+        Err(s) => error_response_with_options(
+            &s,
+            limits.unary_response,
+            Some(&state.unprefixed_error_headers),
+        ),
     }
 }
 
@@ -593,7 +645,7 @@ async fn stream_tool_handler(
         .header(header::CONTENT_TYPE, resp_ct)
         .body(axum::body::Body::from_stream(body_stream))
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "").into_response());
-    append_response_metadata(response.headers_mut(), &metadata, false);
+    append_response_metadata(response.headers_mut(), &metadata, false, None);
     response
 }
 
@@ -885,7 +937,7 @@ fn encode_response(
             bytes,
         )
             .into_response();
-        append_response_metadata(response.headers_mut(), &metadata, false);
+        append_response_metadata(response.headers_mut(), &metadata, false, None);
         return response;
     }
     let opts = prost_reflect::SerializeOptions::new();
@@ -914,7 +966,7 @@ fn encode_response(
         buf,
     )
         .into_response();
-    append_response_metadata(response.headers_mut(), &metadata, false);
+    append_response_metadata(response.headers_mut(), &metadata, false, None);
     response
 }
 
@@ -944,11 +996,19 @@ fn error_response(status: &Status) -> Response {
         body,
     )
         .into_response();
-    append_response_metadata(response.headers_mut(), status.metadata(), true);
+    append_response_metadata(response.headers_mut(), status.metadata(), true, None);
     response
 }
 
 fn error_response_with_limit(status: &Status, max_response_bytes: usize) -> Response {
+    error_response_with_options(status, max_response_bytes, None)
+}
+
+fn error_response_with_options(
+    status: &Status,
+    max_response_bytes: usize,
+    unprefixed_error_headers: Option<&BTreeSet<String>>,
+) -> Response {
     let mut code = status.code();
     let mut body = serde_json::to_vec(&error_payload(status)).unwrap_or_default();
     let mut preserve_metadata = true;
@@ -972,7 +1032,12 @@ fn error_response_with_limit(status: &Status, max_response_bytes: usize) -> Resp
     )
         .into_response();
     if preserve_metadata {
-        append_response_metadata(response.headers_mut(), status.metadata(), true);
+        append_response_metadata(
+            response.headers_mut(),
+            status.metadata(),
+            true,
+            unprefixed_error_headers,
+        );
     }
     response
 }
@@ -994,7 +1059,12 @@ fn unsupported_media_type_response(message: &str, max_response_bytes: usize) -> 
         .into_response()
 }
 
-fn append_response_metadata(headers: &mut HeaderMap, metadata: &MetadataMap, trailers: bool) {
+fn append_response_metadata(
+    headers: &mut HeaderMap,
+    metadata: &MetadataMap,
+    trailers: bool,
+    unprefixed_error_headers: Option<&BTreeSet<String>>,
+) {
     for item in metadata.iter() {
         let (key, value) = match item {
             KeyAndValueRef::Ascii(key, value) => {
@@ -1016,7 +1086,8 @@ fn append_response_metadata(headers: &mut HeaderMap, metadata: &MetadataMap, tra
         if reserved_response_metadata(key) {
             continue;
         }
-        let name = if trailers {
+        let unprefixed = unprefixed_error_headers.is_some_and(|set| set.contains(key));
+        let name = if trailers && !unprefixed {
             format!("trailer-{key}")
         } else {
             key.to_string()
