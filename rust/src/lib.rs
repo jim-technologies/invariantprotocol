@@ -11,6 +11,7 @@ pub mod data_schema;
 pub mod descriptor;
 pub mod errors;
 pub mod projections;
+mod protovalidate;
 pub mod schema;
 pub mod server;
 

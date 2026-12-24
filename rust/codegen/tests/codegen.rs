@@ -68,7 +68,8 @@ fn custom_builder_emits_tonic_and_invariant_surfaces_for_every_cardinality() {
     assert!(generated.contains("server: ::renamed_invariant::Server"));
     assert!(generated.contains("::renamed_invariant::ServerCallInfo::new"));
     assert!(generated.contains("invoke_typed_unary"));
-    assert!(generated.contains("invoke_typed_stream"));
+    assert!(generated.contains("invoke_typed_server_stream"));
+    assert!(generated.contains("invoke_typed_stream("));
     assert!(generated.contains("invoke_typed_stream_call"));
     assert_eq!(generated.matches(".unary::<").count(), 1);
     assert_eq!(generated.matches(".server_streaming::<").count(), 1);

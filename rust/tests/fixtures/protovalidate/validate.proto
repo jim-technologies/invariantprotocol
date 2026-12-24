@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package validate_test.v1;
+
+import "buf/validate/validate.proto";
+
+// Test service exercising buf.validate rules across all Invariant projections.
+service ValidationService {
+  // Validate a unary request with standard and CEL constraints.
+  rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
+
+  // Validate a server-streaming request before opening the stream.
+  rpc WatchOrders(WatchOrdersRequest) returns (stream SubmitOrderResponse);
+}
+
+// Nested line item validated recursively.
+message OrderItem {
+  // Non-empty SKU identifier.
+  string sku = 1 [(buf.validate.field).string = {
+    min_len: 2
+    max_len: 16
+  }];
+  // Positive item quantity.
+  int32 quantity = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 100
+  }];
+}
+
+// Unary request exercising string, numeric, repeated, nested, and CEL rules.
+message SubmitOrderRequest {
+  option (buf.validate.message).cel = {
+    id: "min_lte_max"
+    message: "min_price must be less than or equal to max_price"
+    expression: "this.min_price <= this.max_price"
+  };
+
+  // Account identifier with length and regex pattern rules.
+  string account_id = 1 [(buf.validate.field).string = {
+    min_len: 3
+    max_len: 20
+    pattern: "^[a-z][a-z0-9_-]*$"
+  }];
+
+  // Allowed side values.
+  string side = 2 [(buf.validate.field).string = {
+    in: [
+      "buy",
+      "sell"
+    ]
+  }];
+
+  // Inclusive integer bounds.
+  int32 priority = 3 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 10
+  }];
+
+  // Bounded nested repeated messages.
+  repeated OrderItem items = 4 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 3
+  }];
+
+  // Minimum acceptable price (checked against max_price via CEL).
+  int32 min_price = 5 [(buf.validate.field).int32.gte = 0];
+
+  // Maximum acceptable price (checked against min_price via CEL).
+  int32 max_price = 6 [(buf.validate.field).int32.gte = 0];
+}
+
+// Server-streaming request with validation constraints.
+message WatchOrdersRequest {
+  // Account filter with minimum length.
+  string account_id = 1 [(buf.validate.field).string.min_len = 3];
+  // Number of events to emit.
+  int32 limit = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 5
+  }];
+}
+
+// Response acknowledging an order.
+message SubmitOrderResponse {
+  // Echoed account identifier.
+  string account_id = 1;
+  // Number of items accepted.
+  int32 item_count = 2;
+}

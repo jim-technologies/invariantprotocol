@@ -1,6 +1,7 @@
 //! Canonical generated-tonic registration plus shared typed dispatch.
 
 use crate::descriptor::ParsedDescriptor;
+use crate::protovalidate::ProtovalidateState;
 use crate::schema::SchemaGen;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -14,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -433,10 +435,12 @@ struct Registry {
     connect_stream_max_response: usize,
     http_shutdown_timeout: Option<Duration>,
     method_configs: BTreeMap<String, MethodConfig>,
+    protovalidate: Option<Arc<ProtovalidateState>>,
 }
 
 struct ServerInner {
     parsed: ParsedDescriptor,
+    protovalidate_enabled: AtomicBool,
     registry: RwLock<Registry>,
 }
 
@@ -461,6 +465,7 @@ impl Server {
         Self {
             inner: Arc::new(ServerInner {
                 parsed,
+                protovalidate_enabled: AtomicBool::new(false),
                 registry: RwLock::new(Registry {
                     phase: Phase::Configuring,
                     tools: BTreeMap::new(),
@@ -478,6 +483,7 @@ impl Server {
                     connect_stream_max_response: DEFAULT_MAX_STREAM_RESPONSE_BYTES,
                     http_shutdown_timeout: None,
                     method_configs: BTreeMap::new(),
+                    protovalidate: None,
                 }),
             }),
         }
@@ -819,6 +825,23 @@ impl Server {
             let info = info.clone();
             let upstream = upstream.clone();
             Box::pin(async move {
+                if let Some(validator) = server.protovalidate_state() {
+                    return server
+                        .run_typed(
+                            request,
+                            info,
+                            move |request| {
+                                let validator = validator.clone();
+                                let upstream = upstream.clone();
+                                async move {
+                                    validator.validate_dynamic(request.get_ref())?;
+                                    upstream(request).await
+                                }
+                            },
+                            false,
+                        )
+                        .await;
+                }
                 server
                     .run_typed(
                         request,
@@ -1002,6 +1025,50 @@ impl Server {
         self.inner.registry.read().http_shutdown_timeout
     }
 
+    /// Enable or disable runtime `buf.validate` (protovalidate) request
+    /// validation across Connect/HTTP, gRPC, MCP, and CLI dispatch.
+    ///
+    /// Disabled (`false`) by default so hot-path services pay zero validation
+    /// overhead unless opted in. When enabled, rules and CEL expressions are
+    /// compiled and cached once per [`Server`].
+    pub fn set_protovalidate(&self, enabled: bool) -> Result<(), Status> {
+        let mut registry = self.inner.registry.write();
+        ensure_configuring(&registry, "protovalidate configuration")?;
+        if enabled {
+            if registry.protovalidate.is_none() {
+                registry.protovalidate =
+                    Some(Arc::new(ProtovalidateState::new(&self.inner.parsed)?));
+            }
+            self.inner
+                .protovalidate_enabled
+                .store(true, Ordering::Release);
+        } else {
+            registry.protovalidate = None;
+            self.inner
+                .protovalidate_enabled
+                .store(false, Ordering::Release);
+        }
+        Ok(())
+    }
+
+    /// Builder-style variant of [`Self::set_protovalidate`].
+    pub fn with_protovalidate(self, enabled: bool) -> Result<Self, Status> {
+        self.set_protovalidate(enabled)?;
+        Ok(self)
+    }
+
+    /// Returns `true` when runtime `buf.validate` request validation is enabled.
+    pub fn protovalidate_enabled(&self) -> bool {
+        self.inner.protovalidate_enabled.load(Ordering::Acquire)
+    }
+
+    fn protovalidate_state(&self) -> Option<Arc<ProtovalidateState>> {
+        if !self.inner.protovalidate_enabled.load(Ordering::Acquire) {
+            return None;
+        }
+        self.inner.registry.read().protovalidate.clone()
+    }
+
     /// Override the four encoded HTTP limits for one canonical full method
     /// path, for example `/greet.v1.GreetService/Greet`.
     pub fn configure_method(
@@ -1161,12 +1228,66 @@ impl Server {
         terminal: F,
     ) -> Result<Response<Resp>, Status>
     where
-        Req: Send + 'static,
+        Req: Message + Name + Send + 'static,
         Resp: Send + 'static,
         F: Fn(Request<Req>) -> Fut + Clone + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<Response<Resp>, Status>> + Send + 'static,
     {
+        if let Some(validator) = self.protovalidate_state() {
+            return self
+                .run_typed(
+                    request,
+                    info,
+                    move |request| {
+                        let validator = validator.clone();
+                        let terminal = terminal.clone();
+                        async move {
+                            validator.validate_typed(request.get_ref())?;
+                            terminal(request).await
+                        }
+                    },
+                    false,
+                )
+                .await;
+        }
         self.run_typed(request, info, terminal, false).await
+    }
+
+    #[doc(hidden)]
+    pub async fn invoke_typed_server_stream<Req, Item, F, Fut>(
+        &self,
+        request: Request<Req>,
+        info: ServerCallInfo,
+        terminal: F,
+    ) -> Result<Response<BoxResponseStream<Item>>, Status>
+    where
+        Req: Message + Name + Send + 'static,
+        Item: Send + 'static,
+        F: Fn(Request<Req>) -> Fut + Clone + Send + Sync + 'static,
+        Fut: std::future::Future<Output = Result<Response<BoxResponseStream<Item>>, Status>>
+            + Send
+            + 'static,
+    {
+        let full_method = info.full_method.clone();
+        let response = if let Some(validator) = self.protovalidate_state() {
+            self.run_typed(
+                request,
+                info,
+                move |request| {
+                    let validator = validator.clone();
+                    let terminal = terminal.clone();
+                    async move {
+                        validator.validate_typed(request.get_ref())?;
+                        terminal(request).await
+                    }
+                },
+                true,
+            )
+            .await?
+        } else {
+            self.run_typed(request, info, terminal, true).await?
+        };
+        Ok(response.map(|stream| recover_response_stream(stream, full_method)))
     }
 
     #[doc(hidden)]
