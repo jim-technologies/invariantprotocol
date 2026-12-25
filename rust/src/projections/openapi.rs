@@ -15,6 +15,7 @@ use std::sync::Arc;
 use tonic::Status;
 
 const OPENAPI_VERSION: &str = "3.1.0";
+const JSON_SCHEMA_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
 const MAX_LLMS_PREVIEW_FIELDS: usize = 8;
 
 /// Configuration for generating OpenAPI 3.1.0 JSON and `llms.txt` Markdown
@@ -31,9 +32,9 @@ pub struct OpenApiConfig {
     pub server_urls: Vec<String>,
     /// Emit `BearerAuth` HTTP bearer security scheme (default `true`).
     pub include_bearer_auth: bool,
-    /// Optional API-key header name (e.g. `Some("X-Api-Key")`).
+    /// Optional API-key header name (e.g. `Some("Acme-Api-Key")`).
     pub include_api_key_header: Option<String>,
-    /// Optional workspace scoping header name (e.g. `Some("X-Workspace-Id")`).
+    /// Optional workspace scoping header name (e.g. `Some("Acme-Workspace-Id")`).
     pub include_workspace_header: Option<String>,
 }
 
@@ -183,6 +184,10 @@ pub fn openapi_spec(server: &Server, config: &OpenApiConfig) -> Value {
 
     let mut root = Map::new();
     root.insert("openapi".into(), Value::String(OPENAPI_VERSION.into()));
+    root.insert(
+        "jsonSchemaDialect".into(),
+        Value::String(JSON_SCHEMA_DIALECT.into()),
+    );
     root.insert("info".into(), Value::Object(info));
 
     if !config.server_urls.is_empty() {
@@ -353,6 +358,8 @@ fn connect_unary_path_item(tool: &Tool, config: &OpenApiConfig) -> Value {
             "500",
             "Internal server error (`internal`, `unknown`, or `data_loss`).",
         ),
+        ("503", "Service unavailable (`unavailable`)."),
+        ("504", "Gateway timeout (`deadline_exceeded`)."),
     ] {
         responses.insert(
             status.into(),
@@ -502,6 +509,10 @@ pub fn llms_txt(server: &Server, config: &OpenApiConfig) -> String {
     }
     let _ = writeln!(
         out,
+        "- `Connect-Protocol-Version: 1` (`-H \"Connect-Protocol-Version: 1\"`) for ConnectRPC v1 requests"
+    );
+    let _ = writeln!(
+        out,
         "- `Content-Type: application/json` for unary ConnectRPC JSON (`application/proto` for binary protobuf)"
     );
     let _ = writeln!(out);
@@ -525,8 +536,17 @@ pub fn llms_txt(server: &Server, config: &OpenApiConfig) -> String {
     let _ = writeln!(out, "```bash");
     let _ = writeln!(out, "curl -sS -X POST \"{sample_url}{sample_path}\" \\");
     let _ = writeln!(out, "  -H \"Content-Type: application/json\" \\");
+    let _ = writeln!(out, "  -H \"Connect-Protocol-Version: 1\" \\");
     if config.include_bearer_auth {
         let _ = writeln!(out, "  -H \"Authorization: Bearer $TOKEN\" \\");
+    }
+    if let Some(api_key_header) = config
+        .include_api_key_header
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let _ = writeln!(out, "  -H \"{api_key_header}: $API_KEY\" \\");
     }
     if let Some(workspace_header) = config
         .include_workspace_header
@@ -718,14 +738,14 @@ mod tests {
         let valid = OpenApiConfig::new("Acme API", "1.0.0")
             .with_description("Canonical service API")
             .with_server_url("https://api.example.com")
-            .with_api_key_header("X-Api-Key")
-            .with_workspace_header("X-Workspace-Id")
+            .with_api_key_header("Acme-Api-Key")
+            .with_workspace_header("Acme-Workspace-Id")
             .validate()
             .unwrap();
         assert!(valid.include_bearer_auth);
         assert_eq!(
             valid.include_workspace_header.as_deref(),
-            Some("X-Workspace-Id")
+            Some("Acme-Workspace-Id")
         );
     }
 }

@@ -40,6 +40,21 @@
   methods. Remote proxies register unary methods. Keep status mapping and
   failure recovery at the boundary, and sanitize upstream metadata.
 
+## Wire & Protocol Standards
+
+- Follow RFC 6648: do not add `X-` prefixes to new custom HTTP headers. The
+  only exceptions are mandatory OpenAPI Specification §4.9 `x-*` extension
+  fields and upstream protocol-defined headers required for interoperability.
+- Emit OpenAPI `3.1.0` documents declaring
+  `"jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema"` and
+  complete ConnectRPC error status mappings matching `errors.rs`.
+- Follow ConnectRPC v1 (`Connect-Protocol-Version: 1`) on HTTP projections,
+  documentation, and generated `llms.txt` call patterns.
+- Follow RFC 9110 and RFC 9111 for HTTP status, content-negotiation, and
+  caching semantics (`Cache-Control`, `Content-Type`, and error status codes).
+- Propagate W3C Trace Context (`traceparent` and `tracestate`) for distributed
+  tracing across transport boundaries.
+
 ## Data contracts
 
 - Compile annotated dataset descriptors in `go/data` into the SchemaBundle

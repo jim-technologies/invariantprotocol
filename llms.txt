@@ -38,5 +38,5 @@ Export via `server.openapi_spec(&cfg)` / `server.llms_txt(&cfg)`, or enable opt-
 ```rust
 server.set_docs_config(Some(OpenApiConfig::new("My API", "1.0.0")
     .with_server_url("https://api.example.com")
-    .with_workspace_header("X-Workspace-Id")))?;
+    .with_workspace_header("Workspace-Id")))?;
 ```

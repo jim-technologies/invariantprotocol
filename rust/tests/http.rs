@@ -1588,7 +1588,7 @@ async fn http_router_options_emit_configured_unprefixed_error_headers() {
     let service = TestGreetService::default().with_greet(|_| async {
         let mut metadata = tonic::metadata::MetadataMap::new();
         metadata.insert("acme-idempotency-outcome", "recorded".parse().unwrap());
-        metadata.insert("x-error-id", "error-5".parse().unwrap());
+        metadata.insert("acme-error-id", "error-5".parse().unwrap());
         metadata.insert("content-type", "text/plain".parse().unwrap());
         Err(Status::with_metadata(
             Code::FailedPrecondition,
@@ -1631,8 +1631,8 @@ async fn http_router_options_emit_configured_unprefixed_error_headers() {
                 .headers()
                 .contains_key("trailer-acme-idempotency-outcome")
         );
-        assert_eq!(response.headers()["trailer-x-error-id"], "error-5");
-        assert!(!response.headers().contains_key("x-error-id"));
+        assert_eq!(response.headers()["trailer-acme-error-id"], "error-5");
+        assert!(!response.headers().contains_key("acme-error-id"));
         assert_eq!(response.headers()["content-type"], "application/json");
     }
     task.abort();
@@ -1647,7 +1647,7 @@ async fn default_http_router_preserves_mcp_and_trailer_prefixed_error_headers() 
     let service = TestGreetService::default().with_greet(|_| async {
         let mut metadata = tonic::metadata::MetadataMap::new();
         metadata.insert("acme-idempotency-outcome", "recorded".parse().unwrap());
-        metadata.insert("x-error-id", "error-5".parse().unwrap());
+        metadata.insert("acme-error-id", "error-5".parse().unwrap());
         Err(Status::with_metadata(
             Code::FailedPrecondition,
             "duplicate request",
@@ -1679,7 +1679,7 @@ async fn default_http_router_preserves_mcp_and_trailer_prefixed_error_headers() 
         "recorded"
     );
     assert!(!response.headers().contains_key("acme-idempotency-outcome"));
-    assert_eq!(response.headers()["trailer-x-error-id"], "error-5");
-    assert!(!response.headers().contains_key("x-error-id"));
+    assert_eq!(response.headers()["trailer-acme-error-id"], "error-5");
+    assert!(!response.headers().contains_key("acme-error-id"));
     task.abort();
 }

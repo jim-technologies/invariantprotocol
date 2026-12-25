@@ -54,8 +54,8 @@ fn sample_docs_config() -> OpenApiConfig {
         .with_description("Canonical ConnectRPC and MCP API for Acme workflows.")
         .with_server_url("https://api.example.com")
         .with_bearer_auth(true)
-        .with_api_key_header("X-Api-Key")
-        .with_workspace_header("X-Workspace-Id")
+        .with_api_key_header("Acme-Api-Key")
+        .with_workspace_header("Acme-Workspace-Id")
 }
 
 async fn start_http(server: Arc<Server>) -> (String, tokio::task::JoinHandle<()>) {
@@ -203,6 +203,10 @@ fn openapi_spec_is_valid_3_1_deterministic_and_surfaces_comments_and_protovalida
 
     // Top-level OpenAPI 3.1.0 structure.
     assert_eq!(spec_a["openapi"], "3.1.0");
+    assert_eq!(
+        spec_a["jsonSchemaDialect"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
     assert_eq!(spec_a["info"]["title"], "Acme Control Plane");
     assert_eq!(spec_a["info"]["version"], "2026.12.0");
     assert_eq!(
@@ -218,11 +222,11 @@ fn openapi_spec_is_valid_3_1_deterministic_and_surfaces_comments_and_protovalida
     );
     assert_eq!(
         spec_a["components"]["securitySchemes"]["ApiKeyAuth"]["name"],
-        "X-Api-Key"
+        "Acme-Api-Key"
     );
     assert_eq!(
         spec_a["components"]["parameters"]["WorkspaceHeader"]["name"],
-        "X-Workspace-Id"
+        "Acme-Workspace-Id"
     );
 
     // Tags carry service source_code_info comment.
@@ -259,7 +263,9 @@ fn openapi_spec_is_valid_3_1_deterministic_and_surfaces_comments_and_protovalida
         op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/validate_test.v1.SubmitOrderResponse"
     );
-    for status in ["400", "401", "403", "404", "409", "429", "500"] {
+    for status in [
+        "400", "401", "403", "404", "409", "429", "500", "503", "504",
+    ] {
         assert_eq!(
             op["responses"][status]["content"]["application/json"]["schema"]["$ref"],
             "#/components/schemas/ConnectError",
@@ -339,10 +345,14 @@ fn exclude_filters_hide_internal_methods_and_llms_txt_reflects_lazy_mcp() {
 
     assert!(llms_a.starts_with("# Acme Control Plane\n"));
     assert!(llms_a.contains("Authorization: Bearer <token>"));
-    assert!(llms_a.contains("X-Api-Key: <api-key>"));
-    assert!(llms_a.contains("X-Workspace-Id: <workspace-id>"));
+    assert!(llms_a.contains("Acme-Api-Key: <api-key>"));
+    assert!(llms_a.contains("Acme-Workspace-Id: <workspace-id>"));
+    assert!(llms_a.contains("Connect-Protocol-Version: 1"));
     assert!(llms_a.contains("## ConnectRPC Call Pattern"));
     assert!(llms_a.contains("curl -sS -X POST \"https://api.example.com/"));
+    assert!(llms_a.contains("-H \"Connect-Protocol-Version: 1\""));
+    assert!(llms_a.contains("-H \"Acme-Api-Key: $API_KEY\""));
+    assert!(llms_a.contains("-H \"Acme-Workspace-Id: $WORKSPACE_ID\""));
     assert!(llms_a.contains("acme_tools_search"));
     assert!(llms_a.contains("acme_tools_describe"));
     assert!(llms_a.contains("acme_tools_invoke"));
@@ -410,6 +420,10 @@ async fn http_docs_endpoints_are_fail_closed_by_default_and_served_when_enabled(
     );
     let openapi: Value = openapi_resp.json().await.unwrap();
     assert_eq!(openapi["openapi"], "3.1.0");
+    assert_eq!(
+        openapi["jsonSchemaDialect"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
     assert!(
         openapi["paths"]
             .as_object()
