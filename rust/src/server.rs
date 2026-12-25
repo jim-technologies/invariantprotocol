@@ -440,13 +440,14 @@ struct Registry {
     http_shutdown_timeout: Option<Duration>,
     method_configs: BTreeMap<String, MethodConfig>,
     protovalidate: Option<Arc<ProtovalidateState>>,
-    mcp_discovery_mode: McpDiscoveryMode,
+    lazy_mcp_config: Option<Arc<LazyMcpConfig>>,
     docs_config: Option<OpenApiConfig>,
 }
 
 struct ServerInner {
     parsed: ParsedDescriptor,
     protovalidate_enabled: AtomicBool,
+    lazy_mcp_catalog: OnceLock<Vec<Value>>,
     lazy_mcp_index: OnceLock<Arc<LazyToolIndex>>,
     registry: RwLock<Registry>,
 }
@@ -473,6 +474,7 @@ impl Server {
             inner: Arc::new(ServerInner {
                 parsed,
                 protovalidate_enabled: AtomicBool::new(false),
+                lazy_mcp_catalog: OnceLock::new(),
                 lazy_mcp_index: OnceLock::new(),
                 registry: RwLock::new(Registry {
                     phase: Phase::Configuring,
@@ -492,7 +494,7 @@ impl Server {
                     http_shutdown_timeout: None,
                     method_configs: BTreeMap::new(),
                     protovalidate: None,
-                    mcp_discovery_mode: McpDiscoveryMode::Full,
+                    lazy_mcp_config: None,
                     docs_config: None,
                 }),
             }),
@@ -1079,15 +1081,13 @@ impl Server {
     /// discovery meta-tools (`<prefix>_search`, `<prefix>_describe`,
     /// `<prefix>_invoke`) plus any explicitly pinned tools.
     pub fn set_mcp_discovery_mode(&self, mode: McpDiscoveryMode) -> Result<(), Status> {
-        let mode = match mode {
-            McpDiscoveryMode::Full => McpDiscoveryMode::Full,
-            McpDiscoveryMode::Lazy(config) => {
-                McpDiscoveryMode::Lazy(config.validate_and_normalize()?)
-            }
+        let lazy_config = match mode {
+            McpDiscoveryMode::Full => None,
+            McpDiscoveryMode::Lazy(config) => Some(Arc::new(config.validate_and_normalize()?)),
         };
         let mut registry = self.inner.registry.write();
         ensure_configuring(&registry, "MCP discovery mode")?;
-        registry.mcp_discovery_mode = mode;
+        registry.lazy_mcp_config = lazy_config;
         Ok(())
     }
 
@@ -1099,16 +1099,38 @@ impl Server {
 
     /// Returns the active MCP discovery mode for this server.
     pub fn mcp_discovery_mode(&self) -> McpDiscoveryMode {
-        self.inner.registry.read().mcp_discovery_mode.clone()
+        match self.inner.registry.read().lazy_mcp_config.as_deref() {
+            None => McpDiscoveryMode::Full,
+            Some(config) => McpDiscoveryMode::Lazy(config.clone()),
+        }
+    }
+
+    pub(crate) fn lazy_mcp_config(&self) -> Option<Arc<LazyMcpConfig>> {
+        self.inner.registry.read().lazy_mcp_config.clone()
     }
 
     /// Returns the MCP `tools/list` payload according to the configured
-    /// [`McpDiscoveryMode`].
+    /// [`McpDiscoveryMode`]. In [`McpDiscoveryMode::Lazy`] after freeze, the
+    /// compact meta-tool list is built once and cached in a `OnceLock`.
     pub fn mcp_tool_catalog(&self) -> Vec<Value> {
-        match self.mcp_discovery_mode() {
-            McpDiscoveryMode::Full => self.tool_catalog(),
-            McpDiscoveryMode::Lazy(config) => mcp_discovery::lazy_tool_catalog(self, &config),
+        let (frozen, lazy_config) = {
+            let registry = self.inner.registry.read();
+            (
+                registry.phase == Phase::Frozen,
+                registry.lazy_mcp_config.clone(),
+            )
+        };
+        let Some(config) = lazy_config else {
+            return self.tool_catalog();
+        };
+        if frozen {
+            return self
+                .inner
+                .lazy_mcp_catalog
+                .get_or_init(|| mcp_discovery::lazy_tool_catalog(self, &config))
+                .clone();
         }
+        mcp_discovery::lazy_tool_catalog(self, &config)
     }
 
     pub(crate) fn lazy_mcp_index(&self) -> &Arc<LazyToolIndex> {

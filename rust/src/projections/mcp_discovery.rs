@@ -8,6 +8,8 @@
 use crate::descriptor::ParsedDescriptor;
 use crate::errors::error_payload;
 use crate::server::{Server, Tool};
+use parking_lot::RwLock;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -233,11 +235,13 @@ struct IndexedTool {
     doc_len: f64,
 }
 
-/// Immutable, deterministic BM25 index over all visible projected tools.
+/// Immutable, deterministic BM25 index over all visible projected tools, plus a
+/// lazy per-tool cache for enriched `_describe` entries.
 pub(crate) struct LazyToolIndex {
     docs: Vec<IndexedTool>,
     df: BTreeMap<String, usize>,
     avg_doc_len: f64,
+    described_cache: RwLock<BTreeMap<String, Value>>,
 }
 
 impl LazyToolIndex {
@@ -305,10 +309,28 @@ impl LazyToolIndex {
             docs,
             df,
             avg_doc_len,
+            described_cache: RwLock::new(BTreeMap::new()),
         }
     }
 
-    fn search(&self, query: &str, service_filter: Option<&str>, limit: usize) -> SearchOutput {
+    fn described_entry(&self, tool: &Tool) -> Value {
+        if let Some(cached) = self.described_cache.read().get(&tool.name) {
+            return cached.clone();
+        }
+        let entry = described_tool_entry(tool);
+        self.described_cache
+            .write()
+            .entry(tool.name.clone())
+            .or_insert_with(|| entry.clone());
+        entry
+    }
+
+    fn search<'a>(
+        &'a self,
+        query: &str,
+        service_filter: Option<&str>,
+        limit: usize,
+    ) -> SearchOutput<'a> {
         let total_registered = self.docs.len();
         let trimmed_query = query.trim();
         let service_filter_lower = service_filter
@@ -323,15 +345,15 @@ impl LazyToolIndex {
         });
 
         if trimmed_query.is_empty() {
-            let mut entries: Vec<SearchMatch> = matching_docs
+            let mut entries: Vec<SearchMatch<'a>> = matching_docs
                 .map(|doc| SearchMatch {
-                    name: doc.name.clone(),
-                    service: doc.service.clone(),
-                    summary: doc.summary.clone(),
+                    name: doc.name.as_str(),
+                    service: doc.service.as_str(),
+                    summary: doc.summary.as_str(),
                     score: 0.0,
                 })
                 .collect();
-            entries.sort_by(|a, b| a.name.cmp(&b.name));
+            entries.sort_by(|a, b| a.name.cmp(b.name));
             let truncated = entries.len() > limit;
             entries.truncate(limit);
             return SearchOutput {
@@ -345,7 +367,7 @@ impl LazyToolIndex {
         let query_terms: BTreeSet<String> = tokenize(trimmed_query).into_iter().collect();
         let corpus_size = self.docs.len() as f64;
 
-        let mut scored: Vec<SearchMatch> = Vec::new();
+        let mut scored: Vec<SearchMatch<'a>> = Vec::new();
         for doc in matching_docs {
             let mut score = 0.0_f64;
             let norm = 1.0 - BM25_B + BM25_B * (doc.doc_len / self.avg_doc_len);
@@ -383,19 +405,15 @@ impl LazyToolIndex {
 
             if score > 0.0 {
                 scored.push(SearchMatch {
-                    name: doc.name.clone(),
-                    service: doc.service.clone(),
-                    summary: doc.summary.clone(),
+                    name: doc.name.as_str(),
+                    service: doc.service.as_str(),
+                    summary: doc.summary.as_str(),
                     score: (score * 10_000.0).round() / 10_000.0,
                 });
             }
         }
 
-        scored.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then_with(|| a.name.cmp(&b.name))
-        });
+        scored.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.name.cmp(b.name)));
         let truncated = scored.len() > limit;
         scored.truncate(limit);
         SearchOutput {
@@ -406,17 +424,25 @@ impl LazyToolIndex {
     }
 }
 
-struct SearchMatch {
-    name: String,
-    service: String,
-    summary: String,
+#[derive(Serialize)]
+struct SearchMatch<'a> {
+    name: &'a str,
+    service: &'a str,
+    summary: &'a str,
     score: f64,
 }
 
-struct SearchOutput {
-    matches: Vec<SearchMatch>,
+#[derive(Serialize)]
+struct SearchOutput<'a> {
+    matches: Vec<SearchMatch<'a>>,
     total_registered: usize,
     truncated: bool,
+}
+
+#[derive(Serialize)]
+struct DescribeOutput<'a> {
+    tools: Vec<Value>,
+    not_found: Vec<&'a str>,
 }
 
 fn service_matches(doc: &IndexedTool, filter_lower: &str) -> bool {
@@ -503,7 +529,7 @@ pub(crate) fn handle_lazy_search(
     arguments: &Value,
 ) -> Value {
     match run_lazy_search(server, config, arguments) {
-        Ok(payload) => tool_json_result(id, &payload),
+        Ok(text) => tool_text_result(id, text),
         Err(status) => meta_error_result(id, &status),
     }
 }
@@ -512,7 +538,7 @@ fn run_lazy_search(
     server: &Server,
     config: &LazyMcpConfig,
     arguments: &Value,
-) -> Result<Value, Status> {
+) -> Result<String, Status> {
     let Some(obj) = arguments.as_object() else {
         return Err(Status::invalid_argument(
             "search arguments must be a JSON object",
@@ -565,23 +591,8 @@ fn run_lazy_search(
     };
 
     let output = server.lazy_mcp_index().search(query, service, limit);
-    let matches: Vec<Value> = output
-        .matches
-        .into_iter()
-        .map(|entry| {
-            json!({
-                "name": entry.name,
-                "service": entry.service,
-                "summary": entry.summary,
-                "score": entry.score,
-            })
-        })
-        .collect();
-    Ok(json!({
-        "matches": matches,
-        "total_registered": output.total_registered,
-        "truncated": output.truncated,
-    }))
+    serde_json::to_string(&output)
+        .map_err(|err| Status::internal(format!("serialize search response: {err}")))
 }
 
 pub(crate) fn handle_lazy_describe(
@@ -591,7 +602,7 @@ pub(crate) fn handle_lazy_describe(
     arguments: &Value,
 ) -> Value {
     match run_lazy_describe(server, config, arguments) {
-        Ok(payload) => tool_json_result(id, &payload),
+        Ok(text) => tool_text_result(id, text),
         Err(status) => meta_error_result(id, &status),
     }
 }
@@ -600,7 +611,7 @@ fn run_lazy_describe(
     server: &Server,
     config: &LazyMcpConfig,
     arguments: &Value,
-) -> Result<Value, Status> {
+) -> Result<String, Status> {
     let Some(obj) = arguments.as_object() else {
         return Err(Status::invalid_argument(
             "describe arguments must be a JSON object",
@@ -625,9 +636,10 @@ fn run_lazy_describe(
         )));
     }
 
-    let mut seen = BTreeSet::new();
+    let index = server.lazy_mcp_index();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
     let mut described = Vec::new();
-    let mut not_found = Vec::new();
+    let mut not_found: Vec<&str> = Vec::new();
     for item in raw_names {
         let Some(name) = item.as_str() else {
             return Err(Status::invalid_argument(
@@ -639,24 +651,26 @@ fn run_lazy_describe(
                 "each tool_names entry must be a non-empty string within 512 characters",
             ));
         }
-        if !seen.insert(name.to_string()) {
+        if !seen.insert(name) {
             continue;
         }
         if config.match_meta_tool(name).is_some() {
-            not_found.push(Value::String(name.to_string()));
+            not_found.push(name);
             continue;
         }
         if let Some(tool) = server.tool(name) {
-            described.push(described_tool_entry(&tool));
+            described.push(index.described_entry(&tool));
         } else {
-            not_found.push(Value::String(name.to_string()));
+            not_found.push(name);
         }
     }
 
-    Ok(json!({
-        "tools": described,
-        "not_found": not_found,
-    }))
+    let output = DescribeOutput {
+        tools: described,
+        not_found,
+    };
+    serde_json::to_string(&output)
+        .map_err(|err| Status::internal(format!("serialize describe response: {err}")))
 }
 
 fn described_tool_entry(tool: &Tool) -> Value {
@@ -681,10 +695,10 @@ fn described_tool_entry(tool: &Tool) -> Value {
     Value::Object(entry)
 }
 
-pub(crate) fn parse_lazy_invoke(
+pub(crate) fn parse_lazy_invoke<'a>(
     config: &LazyMcpConfig,
-    arguments: &Value,
-) -> Result<(String, Value), Status> {
+    arguments: &'a Value,
+) -> Result<(&'a str, Option<&'a Value>), Status> {
     let Some(obj) = arguments.as_object() else {
         return Err(Status::invalid_argument(
             "invoke arguments must be a JSON object",
@@ -714,17 +728,16 @@ pub(crate) fn parse_lazy_invoke(
         )));
     }
     let target_args = match obj.get("arguments") {
-        None => json!({}),
-        Some(Value::Object(_)) => obj["arguments"].clone(),
+        None => None,
+        Some(value @ Value::Object(_)) => Some(value),
         Some(_) => {
             return Err(Status::invalid_argument("arguments must be a JSON object"));
         }
     };
-    Ok((tool_name.to_string(), target_args))
+    Ok((tool_name, target_args))
 }
 
-fn tool_json_result(id: Value, payload: &Value) -> Value {
-    let text = serde_json::to_string(payload).unwrap_or_default();
+fn tool_text_result(id: Value, text: String) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": id,

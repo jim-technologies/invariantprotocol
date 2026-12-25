@@ -1,0 +1,42 @@
+# Invariant Protocol
+
+> One `.proto` contract -> native gRPC, ConnectRPC, MCP, CLI, OpenAPI 3.1, and `llms.txt` (Rust, Go, Python, TS).
+
+## 1. Schema-First `.proto` Authoring
+- Declare services, messages, enums, and `buf.validate` rules in `.proto`. Document every symbol with proto comments (projected to MCP, CLI, OpenAPI, and `llms.txt`).
+- Build the descriptor image with source comments preserved:
+```sh
+buf build --as-file-descriptor-set -o descriptor.binpb
+```
+- Rust codegen (`invariant-protocol-codegen`) emits deterministic `prost` (`BTreeMap` maps), `tonic` traits, and `register_<service>_server(&server, impl)`.
+
+## 2. Projections (Rust / Go / Python / TS)
+Register your generated service once; all surfaces share one handler, auth context, and middleware chain:
+- **gRPC**: all cardinalities (`server.grpc_routes()` in Rust; native gRPC in Go/Python/TS).
+- **ConnectRPC**: `POST /{package.Service}/{Method}` (`application/json` | `application/proto` unary; `application/connect+json|proto` streaming) via `http_router` / `http_router_with_options`.
+- **MCP**: stdio (`serve_mcp_stdio`) or Streamable HTTP (`POST /mcp`).
+- **CLI**: `<package.Service> <Method> [-r '{json}'|file.json|file.binpb]` (`cli_write`).
+
+## 3. Runtime `protovalidate` (`buf.validate`)
+Opt in with one line (default `false`, zero hot-path overhead):
+```rust
+server.set_protovalidate(true)?; // or .with_protovalidate(true)?
+```
+Compiles and caches standard + CEL rules once per `Server`. Violations fail before handlers across Connect, gRPC, MCP, and CLI with `Code::InvalidArgument` + `google.rpc.BadRequest`.
+
+## 4. Lazy MCP Tool Discovery
+Keep `tools/list` < 1.5 KB for 50-5,000+ RPCs:
+```rust
+server.set_mcp_discovery_mode(McpDiscoveryMode::Lazy(LazyMcpConfig::default()))?;
+```
+1. `<prefix>_search` (`query`, `service?`, `limit <= 25`) — cached BM25 search over names + proto comments.
+2. `<prefix>_describe` (`tool_names`, `1..=max_describe_batch`) — cached JSON Schema + `buf.validate` rules.
+3. `<prefix>_invoke` (`tool_name`, `arguments`) — full auth, `protovalidate`, and streaming pipeline (recursion-guarded). Direct `tools/call` also works.
+
+## 5. OpenAPI 3.1 & `llms.txt`
+Export via `server.openapi_spec(&cfg)` / `server.llms_txt(&cfg)`, or enable opt-in `GET /openapi.json` & `GET /llms.txt` (`404` when unset):
+```rust
+server.set_docs_config(Some(OpenApiConfig::new("My API", "1.0.0")
+    .with_server_url("https://api.example.com")
+    .with_workspace_header("Medallion-Workspace-Id")))?;
+```
