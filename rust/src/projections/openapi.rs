@@ -31,9 +31,9 @@ pub struct OpenApiConfig {
     pub server_urls: Vec<String>,
     /// Emit `BearerAuth` HTTP bearer security scheme (default `true`).
     pub include_bearer_auth: bool,
-    /// Optional API-key header name (e.g. `Some("Medallion-Api-Key")`).
+    /// Optional API-key header name (e.g. `Some("X-Api-Key")`).
     pub include_api_key_header: Option<String>,
-    /// Optional workspace scoping header name (e.g. `Some("Medallion-Workspace-Id")`).
+    /// Optional workspace scoping header name (e.g. `Some("X-Workspace-Id")`).
     pub include_workspace_header: Option<String>,
 }
 
@@ -715,17 +715,17 @@ mod tests {
             tonic::Code::InvalidArgument
         );
 
-        let valid = OpenApiConfig::new("Medallion API", "1.0.0")
+        let valid = OpenApiConfig::new("Acme API", "1.0.0")
             .with_description("Canonical service API")
-            .with_server_url("https://api.medallion.internal")
-            .with_api_key_header("Medallion-Api-Key")
-            .with_workspace_header("Medallion-Workspace-Id")
+            .with_server_url("https://api.example.com")
+            .with_api_key_header("X-Api-Key")
+            .with_workspace_header("X-Workspace-Id")
             .validate()
             .unwrap();
         assert!(valid.include_bearer_auth);
         assert_eq!(
             valid.include_workspace_header.as_deref(),
-            Some("Medallion-Workspace-Id")
+            Some("X-Workspace-Id")
         );
     }
 }

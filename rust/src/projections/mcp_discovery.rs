@@ -1035,16 +1035,9 @@ mod tests {
     #[test]
     fn tokenizer_splits_delimiters_camel_case_and_acronyms() {
         assert_eq!(
-            tokenize("medallion.ontology.v1.EntityService.CreateOntologyEntity"),
+            tokenize("acme.graph.v1.EntityService.CreateGraphEntity"),
             vec![
-                "medallion",
-                "ontology",
-                "v1",
-                "entity",
-                "service",
-                "create",
-                "ontology",
-                "entity"
+                "acme", "graph", "v1", "entity", "service", "create", "graph", "entity"
             ]
         );
         assert_eq!(tokenize("GetHTTPResponse"), vec!["get", "http", "response"]);
@@ -1092,7 +1085,7 @@ mod tests {
             pinned_tools: vec!["a.Svc.Op".into(), "a.Svc.Op".into()],
             default_search_limit: 99,
             max_describe_batch: 99,
-            meta_tool_prefix: "medallion_v1".into(),
+            meta_tool_prefix: "acme_v1".into(),
         }
         .validate_and_normalize()
         .unwrap();

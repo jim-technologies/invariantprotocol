@@ -65,102 +65,102 @@ fn decode_connect_bad_request(error_obj: &Value) -> tonic_types::pb::BadRequest 
 fn build_260_tool_descriptor() -> Vec<u8> {
     let domains: [(&str, &str, &str); 20] = [
         (
-            "medallion.temporaless.v1",
+            "acme.workflows.v1",
             "WorkflowService",
             "Durable git-backed workflow orchestration and replay engine.",
         ),
         (
-            "medallion.ontology.v1",
+            "acme.graph.v1",
             "GraphService",
             "Canonical knowledge graph entity lineage and relationship queries.",
         ),
         (
-            "medallion.git.v1",
+            "acme.vcs.v1",
             "PullRequestService",
             "Git pull request review, diff inspection, and merge operations.",
         ),
         (
-            "medallion.trading.v1",
+            "acme.trading.v1",
             "OrderService",
             "Low-latency order routing and exchange execution lifecycle.",
         ),
         (
-            "medallion.risk.v1",
+            "acme.risk.v1",
             "ExposureService",
             "Portfolio drawdown, margin limits, and real-time risk guardrails.",
         ),
         (
-            "medallion.market.v1",
+            "acme.market.v1",
             "OrderBookService",
             "Normalized prediction market order book snapshots and spreads.",
         ),
         (
-            "medallion.weather.v1",
+            "acme.weather.v1",
             "ForecastService",
             "Ensemble weather model ingestion and station calibration.",
         ),
         (
-            "medallion.storage.v1",
+            "acme.storage.v1",
             "IcebergService",
             "Lakekeeper Iceberg table catalog maintenance and compaction.",
         ),
         (
-            "medallion.billing.v1",
+            "acme.billing.v1",
             "InvoiceService",
             "Customer invoice ledger reconciliation and settlement exports.",
         ),
         (
-            "medallion.audit.v1",
+            "acme.audit.v1",
             "AuditService",
             "Immutable compliance audit trail queries and cryptographic proofs.",
         ),
         (
-            "medallion.iam.v1",
+            "acme.iam.v1",
             "PrincipalService",
             "Service principal credentials, roles, and scoped policy evaluation.",
         ),
         (
-            "medallion.alerts.v1",
+            "acme.alerts.v1",
             "EscalationService",
             "Operational incident paging, alert suppression, and runbook links.",
         ),
         (
-            "medallion.backtest.v1",
+            "acme.backtest.v1",
             "SimulationService",
             "Historical strategy replay and transaction cost modeling.",
         ),
         (
-            "medallion.features.v1",
+            "acme.features.v1",
             "FeatureStoreService",
             "Point-in-time feature extraction and training snapshot exports.",
         ),
         (
-            "medallion.secrets.v1",
+            "acme.secrets.v1",
             "VaultService",
             "Encrypted secret rotation metadata and key version inventory.",
         ),
         (
-            "medallion.scheduler.v1",
+            "acme.scheduler.v1",
             "CronService",
             "Periodic ingestion feed scheduling and backfill job control.",
         ),
         (
-            "medallion.metrics.v1",
+            "acme.metrics.v1",
             "TelemetryService",
             "Latency histograms, error budgets, and SLO burn rate queries.",
         ),
         (
-            "medallion.research.v1",
+            "acme.research.v1",
             "ExperimentService",
             "Model training runs, parameter sweeps, and evaluation leaderboards.",
         ),
         (
-            "medallion.notify.v1",
+            "acme.notify.v1",
             "DispatchService",
             "Structured notification routing across Slack, webhooks, and email.",
         ),
         (
-            "medallion.catalog.v1",
+            "acme.catalog.v1",
             "DatasetService",
             "Dataset schema registration, ownership metadata, and freshness checks.",
         ),
@@ -455,17 +455,17 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
     for (query, expected_tool, expected_summary_prefix) in [
         (
             "replay deterministic workflow durable event history",
-            "medallion.temporaless.v1.WorkflowService.ReplayWorkflowExecution",
+            "acme.workflows.v1.WorkflowService.ReplayWorkflowExecution",
             "Replay a deterministic temporaless workflow execution from its durable event history.",
         ),
         (
             "trace ontology entity lineage provenance",
-            "medallion.ontology.v1.GraphService.TraceEntityLineage",
+            "acme.graph.v1.GraphService.TraceEntityLineage",
             "Trace upstream and downstream ontology entity lineage edges across snapshots.",
         ),
         (
             "merge approved pull request git branch",
-            "medallion.git.v1.PullRequestService.MergePullRequest",
+            "acme.vcs.v1.PullRequestService.MergePullRequest",
             "Merge an approved pull request into its target git branch after verifying required status checks.",
         ),
     ] {
@@ -527,7 +527,7 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
     assert!(
         filtered_matches
             .iter()
-            .all(|entry| entry["service"] == "medallion.temporaless.v1.WorkflowService")
+            .all(|entry| entry["service"] == "acme.workflows.v1.WorkflowService")
     );
 
     // Empty query is bounded by default limit; limit > 25 is hard-capped at 25.
@@ -588,9 +588,9 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
                 "invariant_tools_describe",
                 json!({
                     "tool_names": [
-                        "  medallion.temporaless.v1.WorkflowService.ReplayWorkflowExecution  ",
-                        "medallion.temporaless.v1.WorkflowService.ReplayWorkflowExecution",
-                        "medallion.ontology.v1.GraphService.TraceEntityLineage",
+                        "  acme.workflows.v1.WorkflowService.ReplayWorkflowExecution  ",
+                        "acme.workflows.v1.WorkflowService.ReplayWorkflowExecution",
+                        "acme.graph.v1.GraphService.TraceEntityLineage",
                         "does.not.Exist",
                         "invariant_tools_search",
                     ]
@@ -609,8 +609,8 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
                 "invariant_tools_describe",
                 json!({
                     "tool_names": [
-                        "medallion.temporaless.v1.WorkflowService.ReplayWorkflowExecution",
-                        "medallion.ontology.v1.GraphService.TraceEntityLineage",
+                        "acme.workflows.v1.WorkflowService.ReplayWorkflowExecution",
+                        "acme.graph.v1.GraphService.TraceEntityLineage",
                         "does.not.Exist",
                         "invariant_tools_search",
                     ]
@@ -625,7 +625,7 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
     assert_eq!(tools.len(), 2);
     assert_eq!(
         tools[0]["name"],
-        "medallion.temporaless.v1.WorkflowService.ReplayWorkflowExecution"
+        "acme.workflows.v1.WorkflowService.ReplayWorkflowExecution"
     );
     assert!(
         tools[0]["inputSchema"]["properties"]["resourceId"]["description"]
@@ -663,13 +663,13 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
 async fn lazy_mode_respects_pinned_tools_custom_prefix_and_visibility_filters() {
     let config = LazyMcpConfig {
         pinned_tools: vec![
-            "medallion.git.v1.PullRequestService.MergePullRequest".into(),
-            "medallion.audit.v1.AuditService.InternalSecretDump".into(),
+            "acme.vcs.v1.PullRequestService.MergePullRequest".into(),
+            "acme.audit.v1.AuditService.InternalSecretDump".into(),
             "missing.v1.Unknown.Op".into(),
         ],
         default_search_limit: 5,
         max_describe_batch: 4,
-        meta_tool_prefix: "medallion_ops".into(),
+        meta_tool_prefix: "acme_ops".into(),
     };
     let server = make_260_server(McpDiscoveryMode::Lazy(config), &["*.Internal*"]);
 
@@ -688,10 +688,10 @@ async fn lazy_mode_respects_pinned_tools_custom_prefix_and_visibility_filters() 
     assert_eq!(
         names,
         [
-            "medallion_ops_search",
-            "medallion_ops_describe",
-            "medallion_ops_invoke",
-            "medallion.git.v1.PullRequestService.MergePullRequest",
+            "acme_ops_search",
+            "acme_ops_describe",
+            "acme_ops_invoke",
+            "acme.vcs.v1.PullRequestService.MergePullRequest",
         ]
     );
 
@@ -701,7 +701,7 @@ async fn lazy_mode_respects_pinned_tools_custom_prefix_and_visibility_filters() 
             &server,
             &mcp_call(
                 2,
-                "medallion_ops_search",
+                "acme_ops_search",
                 json!({"query": "InternalSecretDump secret diagnostic", "limit": 25}),
             ),
         )
@@ -714,7 +714,7 @@ async fn lazy_mode_respects_pinned_tools_custom_prefix_and_visibility_filters() 
             .as_array()
             .unwrap()
             .iter()
-            .all(|entry| entry["name"] != "medallion.audit.v1.AuditService.InternalSecretDump")
+            .all(|entry| entry["name"] != "acme.audit.v1.AuditService.InternalSecretDump")
     );
 
     let describe = parse_tool_text_json(
@@ -722,8 +722,8 @@ async fn lazy_mode_respects_pinned_tools_custom_prefix_and_visibility_filters() 
             &server,
             &mcp_call(
                 3,
-                "medallion_ops_describe",
-                json!({"tool_names": ["medallion.audit.v1.AuditService.InternalSecretDump"]}),
+                "acme_ops_describe",
+                json!({"tool_names": ["acme.audit.v1.AuditService.InternalSecretDump"]}),
             ),
         )
         .await
@@ -732,16 +732,16 @@ async fn lazy_mode_respects_pinned_tools_custom_prefix_and_visibility_filters() 
     assert!(describe["tools"].as_array().unwrap().is_empty());
     assert_eq!(
         describe["not_found"],
-        json!(["medallion.audit.v1.AuditService.InternalSecretDump"])
+        json!(["acme.audit.v1.AuditService.InternalSecretDump"])
     );
 
     let invoke = mcp_dispatch(
         &server,
         &mcp_call(
             4,
-            "medallion_ops_invoke",
+            "acme_ops_invoke",
             json!({
-                "tool_name": "medallion.audit.v1.AuditService.InternalSecretDump",
+                "tool_name": "acme.audit.v1.AuditService.InternalSecretDump",
                 "arguments": {}
             }),
         ),

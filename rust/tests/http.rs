@@ -1587,7 +1587,7 @@ async fn http_router_options_can_disable_mcp_while_serving_rpc_routes() {
 async fn http_router_options_emit_configured_unprefixed_error_headers() {
     let service = TestGreetService::default().with_greet(|_| async {
         let mut metadata = tonic::metadata::MetadataMap::new();
-        metadata.insert("medallion-idempotency-outcome", "recorded".parse().unwrap());
+        metadata.insert("acme-idempotency-outcome", "recorded".parse().unwrap());
         metadata.insert("x-error-id", "error-5".parse().unwrap());
         metadata.insert("content-type", "text/plain".parse().unwrap());
         Err(Status::with_metadata(
@@ -1598,10 +1598,7 @@ async fn http_router_options_emit_configured_unprefixed_error_headers() {
     });
     let options = HttpRouterOptions {
         enable_mcp: true,
-        unprefixed_error_headers: vec![
-            "medallion-idempotency-outcome".into(),
-            "content-type".into(),
-        ],
+        unprefixed_error_headers: vec!["acme-idempotency-outcome".into(), "content-type".into()],
     };
     let (url, task) = start_http_with_options(registered_server(service), options).await;
     let client = reqwest::Client::new();
@@ -1628,14 +1625,11 @@ async fn http_router_options_emit_configured_unprefixed_error_headers() {
             .unwrap(),
     ] {
         assert_eq!(response.status(), 400);
-        assert_eq!(
-            response.headers()["medallion-idempotency-outcome"],
-            "recorded"
-        );
+        assert_eq!(response.headers()["acme-idempotency-outcome"], "recorded");
         assert!(
             !response
                 .headers()
-                .contains_key("trailer-medallion-idempotency-outcome")
+                .contains_key("trailer-acme-idempotency-outcome")
         );
         assert_eq!(response.headers()["trailer-x-error-id"], "error-5");
         assert!(!response.headers().contains_key("x-error-id"));
@@ -1652,7 +1646,7 @@ async fn default_http_router_preserves_mcp_and_trailer_prefixed_error_headers() 
 
     let service = TestGreetService::default().with_greet(|_| async {
         let mut metadata = tonic::metadata::MetadataMap::new();
-        metadata.insert("medallion-idempotency-outcome", "recorded".parse().unwrap());
+        metadata.insert("acme-idempotency-outcome", "recorded".parse().unwrap());
         metadata.insert("x-error-id", "error-5".parse().unwrap());
         Err(Status::with_metadata(
             Code::FailedPrecondition,
@@ -1681,14 +1675,10 @@ async fn default_http_router_preserves_mcp_and_trailer_prefixed_error_headers() 
         .unwrap();
     assert_eq!(response.status(), 400);
     assert_eq!(
-        response.headers()["trailer-medallion-idempotency-outcome"],
+        response.headers()["trailer-acme-idempotency-outcome"],
         "recorded"
     );
-    assert!(
-        !response
-            .headers()
-            .contains_key("medallion-idempotency-outcome")
-    );
+    assert!(!response.headers().contains_key("acme-idempotency-outcome"));
     assert_eq!(response.headers()["trailer-x-error-id"], "error-5");
     assert!(!response.headers().contains_key("x-error-id"));
     task.abort();

@@ -50,12 +50,12 @@ impl validate_test::validation_service_server::ValidationService for DummyValida
 }
 
 fn sample_docs_config() -> OpenApiConfig {
-    OpenApiConfig::new("Medallion Control Plane", "2026.12.0")
-        .with_description("Canonical ConnectRPC and MCP API for Medallion workflows.")
-        .with_server_url("https://api.medallion.internal")
+    OpenApiConfig::new("Acme Control Plane", "2026.12.0")
+        .with_description("Canonical ConnectRPC and MCP API for Acme workflows.")
+        .with_server_url("https://api.example.com")
         .with_bearer_auth(true)
-        .with_api_key_header("Medallion-Api-Key")
-        .with_workspace_header("Medallion-Workspace-Id")
+        .with_api_key_header("X-Api-Key")
+        .with_workspace_header("X-Workspace-Id")
 }
 
 async fn start_http(server: Arc<Server>) -> (String, tokio::task::JoinHandle<()>) {
@@ -159,7 +159,7 @@ fn build_multi_service_descriptor() -> Vec<u8> {
     FileDescriptorSet {
         file: vec![
             make_file(
-                "medallion.ontology.v1",
+                "acme.graph.v1",
                 "EntityService",
                 "Canonical ontology entity storage and lineage queries.",
                 &[
@@ -174,7 +174,7 @@ fn build_multi_service_descriptor() -> Vec<u8> {
                 ],
             ),
             make_file(
-                "medallion.git.v1",
+                "acme.vcs.v1",
                 "RepoService",
                 "Git-backed repository branches and commit operations.",
                 &[(
@@ -203,16 +203,13 @@ fn openapi_spec_is_valid_3_1_deterministic_and_surfaces_comments_and_protovalida
 
     // Top-level OpenAPI 3.1.0 structure.
     assert_eq!(spec_a["openapi"], "3.1.0");
-    assert_eq!(spec_a["info"]["title"], "Medallion Control Plane");
+    assert_eq!(spec_a["info"]["title"], "Acme Control Plane");
     assert_eq!(spec_a["info"]["version"], "2026.12.0");
     assert_eq!(
         spec_a["info"]["description"],
-        "Canonical ConnectRPC and MCP API for Medallion workflows."
+        "Canonical ConnectRPC and MCP API for Acme workflows."
     );
-    assert_eq!(
-        spec_a["servers"][0]["url"],
-        "https://api.medallion.internal"
-    );
+    assert_eq!(spec_a["servers"][0]["url"], "https://api.example.com");
 
     // Security schemes & workspace header parameter.
     assert_eq!(
@@ -221,11 +218,11 @@ fn openapi_spec_is_valid_3_1_deterministic_and_surfaces_comments_and_protovalida
     );
     assert_eq!(
         spec_a["components"]["securitySchemes"]["ApiKeyAuth"]["name"],
-        "Medallion-Api-Key"
+        "X-Api-Key"
     );
     assert_eq!(
         spec_a["components"]["parameters"]["WorkspaceHeader"]["name"],
-        "Medallion-Workspace-Id"
+        "X-Workspace-Id"
     );
 
     // Tags carry service source_code_info comment.
@@ -312,10 +309,10 @@ fn exclude_filters_hide_internal_methods_and_llms_txt_reflects_lazy_mcp() {
     server
         .set_mcp_discovery_mode(McpDiscoveryMode::Lazy(LazyMcpConfig {
             pinned_tools: vec![
-                "medallion.git.v1.RepoService.CreateBranch".into(),
-                "medallion.ontology.v1.EntityService.InternalDebugDump".into(),
+                "acme.vcs.v1.RepoService.CreateBranch".into(),
+                "acme.graph.v1.EntityService.InternalDebugDump".into(),
             ],
-            meta_tool_prefix: "medallion_tools".into(),
+            meta_tool_prefix: "acme_tools".into(),
             ..Default::default()
         }))
         .unwrap();
@@ -329,8 +326,8 @@ fn exclude_filters_hide_internal_methods_and_llms_txt_reflects_lazy_mcp() {
     let config = sample_docs_config();
     let spec = server.openapi_spec(&config);
     let spec_json = serde_json::to_string(&spec).unwrap();
-    assert!(spec_json.contains("/medallion.ontology.v1.EntityService/GetEntity"));
-    assert!(spec_json.contains("/medallion.git.v1.RepoService/CreateBranch"));
+    assert!(spec_json.contains("/acme.graph.v1.EntityService/GetEntity"));
+    assert!(spec_json.contains("/acme.vcs.v1.RepoService/CreateBranch"));
     assert!(
         !spec_json.contains("InternalDebugDump"),
         "excluded internal RPC must never leak into openapi.json"
@@ -340,17 +337,17 @@ fn exclude_filters_hide_internal_methods_and_llms_txt_reflects_lazy_mcp() {
     let llms_b = server.llms_txt(&config);
     assert_eq!(llms_a, llms_b, "llms.txt must be deterministic");
 
-    assert!(llms_a.starts_with("# Medallion Control Plane\n"));
+    assert!(llms_a.starts_with("# Acme Control Plane\n"));
     assert!(llms_a.contains("Authorization: Bearer <token>"));
-    assert!(llms_a.contains("Medallion-Api-Key: <api-key>"));
-    assert!(llms_a.contains("Medallion-Workspace-Id: <workspace-id>"));
+    assert!(llms_a.contains("X-Api-Key: <api-key>"));
+    assert!(llms_a.contains("X-Workspace-Id: <workspace-id>"));
     assert!(llms_a.contains("## ConnectRPC Call Pattern"));
-    assert!(llms_a.contains("curl -sS -X POST \"https://api.medallion.internal/"));
-    assert!(llms_a.contains("medallion_tools_search"));
-    assert!(llms_a.contains("medallion_tools_describe"));
-    assert!(llms_a.contains("medallion_tools_invoke"));
-    assert!(llms_a.contains("medallion.git.v1.RepoService.CreateBranch"));
-    assert!(llms_a.contains("POST /medallion.ontology.v1.EntityService/GetEntity"));
+    assert!(llms_a.contains("curl -sS -X POST \"https://api.example.com/"));
+    assert!(llms_a.contains("acme_tools_search"));
+    assert!(llms_a.contains("acme_tools_describe"));
+    assert!(llms_a.contains("acme_tools_invoke"));
+    assert!(llms_a.contains("acme.vcs.v1.RepoService.CreateBranch"));
+    assert!(llms_a.contains("POST /acme.graph.v1.EntityService/GetEntity"));
     assert!(llms_a.contains("`entityId*`"));
     assert!(
         !llms_a.contains("InternalDebugDump"),
@@ -432,7 +429,7 @@ async fn http_docs_endpoints_are_fail_closed_by_default_and_served_when_enabled(
     );
     assert_eq!(llms_resp.headers()["cache-control"], "public, max-age=60");
     let llms_body = llms_resp.text().await.unwrap();
-    assert!(llms_body.contains("# Medallion Control Plane"));
+    assert!(llms_body.contains("# Acme Control Plane"));
     assert!(llms_body.contains("invariant_tools_search"));
     assert!(llms_body.contains("POST /validate_test.v1.ValidationService/SubmitOrder"));
     assert!(llms_body.contains("POST /validate_test.v1.ValidationService/WatchOrders"));
