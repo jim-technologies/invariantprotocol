@@ -21,6 +21,7 @@ pub const DEFAULT_LAZY_DESCRIBE_BATCH: usize = 10;
 pub const MAX_LAZY_DESCRIBE_BATCH: usize = 20;
 pub const DEFAULT_LAZY_META_TOOL_PREFIX: &str = "invariant_tools";
 pub const MAX_LAZY_QUERY_CHARS: usize = 512;
+pub const MAX_LAZY_QUERY_TERMS: usize = 32;
 pub const MAX_LAZY_SERVICE_FILTER_CHARS: usize = 256;
 pub const MAX_LAZY_TOOL_NAME_CHARS: usize = 512;
 pub const MAX_LAZY_SUMMARY_CHARS: usize = 200;
@@ -241,7 +242,7 @@ pub(crate) struct LazyToolIndex {
     docs: Vec<IndexedTool>,
     df: BTreeMap<String, usize>,
     avg_doc_len: f64,
-    described_cache: RwLock<BTreeMap<String, Value>>,
+    described_cache: RwLock<BTreeMap<String, Arc<Value>>>,
 }
 
 impl LazyToolIndex {
@@ -313,16 +314,17 @@ impl LazyToolIndex {
         }
     }
 
-    fn described_entry(&self, tool: &Tool) -> Value {
+    fn described_entry(&self, tool: &Tool) -> Arc<Value> {
         if let Some(cached) = self.described_cache.read().get(&tool.name) {
-            return cached.clone();
+            return Arc::clone(cached);
         }
-        let entry = described_tool_entry(tool);
-        self.described_cache
-            .write()
-            .entry(tool.name.clone())
-            .or_insert_with(|| entry.clone());
-        entry
+        let entry = Arc::new(described_tool_entry(tool));
+        let mut cache = self.described_cache.write();
+        Arc::clone(
+            cache
+                .entry(tool.name.clone())
+                .or_insert_with(|| Arc::clone(&entry)),
+        )
     }
 
     fn search<'a>(
@@ -364,7 +366,7 @@ impl LazyToolIndex {
         }
 
         let query_lower = trimmed_query.to_ascii_lowercase();
-        let query_terms: BTreeSet<String> = tokenize(trimmed_query).into_iter().collect();
+        let query_terms = capped_query_terms(trimmed_query);
         let corpus_size = self.docs.len() as f64;
 
         let mut scored: Vec<SearchMatch<'a>> = Vec::new();
@@ -441,8 +443,21 @@ struct SearchOutput<'a> {
 
 #[derive(Serialize)]
 struct DescribeOutput<'a> {
-    tools: Vec<Value>,
+    tools: &'a [&'a Value],
     not_found: Vec<&'a str>,
+}
+
+fn capped_query_terms(query: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    for term in tokenize(query) {
+        if !terms.contains(&term) {
+            terms.push(term);
+            if terms.len() >= MAX_LAZY_QUERY_TERMS {
+                break;
+            }
+        }
+    }
+    terms
 }
 
 fn service_matches(doc: &IndexedTool, filter_lower: &str) -> bool {
@@ -638,14 +653,15 @@ fn run_lazy_describe(
 
     let index = server.lazy_mcp_index();
     let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut described = Vec::new();
+    let mut described: Vec<Arc<Value>> = Vec::new();
     let mut not_found: Vec<&str> = Vec::new();
     for item in raw_names {
-        let Some(name) = item.as_str() else {
+        let Some(raw_name) = item.as_str() else {
             return Err(Status::invalid_argument(
                 "each entry in tool_names must be a string",
             ));
         };
+        let name = raw_name.trim();
         if name.is_empty() || name.chars().count() > MAX_LAZY_TOOL_NAME_CHARS {
             return Err(Status::invalid_argument(
                 "each tool_names entry must be a non-empty string within 512 characters",
@@ -665,8 +681,9 @@ fn run_lazy_describe(
         }
     }
 
+    let tool_refs: Vec<&Value> = described.iter().map(Arc::as_ref).collect();
     let output = DescribeOutput {
-        tools: described,
+        tools: &tool_refs,
         not_found,
     };
     serde_json::to_string(&output)
@@ -1032,6 +1049,15 @@ mod tests {
         );
         assert_eq!(tokenize("GetHTTPResponse"), vec!["get", "http", "response"]);
         assert_eq!(tokenize("order_v2_status"), vec!["order", "v2", "status"]);
+
+        let many_terms = (0..100)
+            .map(|i| format!("t{i:02}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let capped = capped_query_terms(&many_terms);
+        assert_eq!(capped.len(), MAX_LAZY_QUERY_TERMS);
+        assert_eq!(capped[0], "t00");
+        assert_eq!(capped[MAX_LAZY_QUERY_TERMS - 1], "t31");
     }
 
     #[test]

@@ -331,11 +331,14 @@ pub(crate) async fn mcp_dispatch_with_context(
                 }
             })
         }
-        "tools/list" => json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "result": {"tools": server.mcp_tool_catalog()},
-        }),
+        "tools/list" => {
+            let tools = server.mcp_tool_catalog_shared();
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"tools": Value::Array(tools.to_vec())},
+            })
+        }
         "tools/call" => {
             if !params.get("name").is_some_and(Value::is_string)
                 || params

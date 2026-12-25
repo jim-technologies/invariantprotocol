@@ -420,6 +420,11 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
     let full_list = mcp_dispatch(&full_server, &list_req).await.unwrap();
     let lazy_list = mcp_dispatch(&lazy_server, &list_req).await.unwrap();
 
+    // Cached lazy catalog shares the exact same Arc<[Value]> allocation after freeze.
+    let cached_a = lazy_server.mcp_tool_catalog_shared();
+    let cached_b = lazy_server.mcp_tool_catalog_shared();
+    assert!(Arc::ptr_eq(&cached_a, &cached_b));
+
     let full_bytes = serde_json::to_vec(&full_list).unwrap().len();
     let lazy_bytes = serde_json::to_vec(&lazy_list).unwrap().len();
     assert!(
@@ -574,8 +579,29 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
         );
     }
 
-    // `_describe` returns full input schemas ONLY for requested tools + `not_found`.
+    // `_describe` trims whitespace around tool names, deduplicates, and returns full schemas.
     let described = parse_tool_text_json(
+        &mcp_dispatch(
+            &lazy_server,
+            &mcp_call(
+                15,
+                "invariant_tools_describe",
+                json!({
+                    "tool_names": [
+                        "  medallion.temporaless.v1.WorkflowService.ReplayWorkflowExecution  ",
+                        "medallion.temporaless.v1.WorkflowService.ReplayWorkflowExecution",
+                        "medallion.ontology.v1.GraphService.TraceEntityLineage",
+                        "does.not.Exist",
+                        "invariant_tools_search",
+                    ]
+                }),
+            ),
+        )
+        .await
+        .unwrap(),
+    );
+    // Repeated `_describe` call serves identical cached Arc<Value> entries.
+    let described_again = parse_tool_text_json(
         &mcp_dispatch(
             &lazy_server,
             &mcp_call(
@@ -594,6 +620,7 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
         .await
         .unwrap(),
     );
+    assert_eq!(described, described_again);
     let tools = described["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 2);
     assert_eq!(
@@ -611,9 +638,10 @@ async fn lazy_mode_with_260_tools_shrinks_tools_list_and_ranks_with_bm25() {
         json!(["does.not.Exist", "invariant_tools_search"])
     );
 
-    // `_describe` bounds empty and oversized batches cleanly.
+    // `_describe` bounds empty, whitespace-only, and oversized batches cleanly.
     for bad_batch in [
         json!({"tool_names": []}),
+        json!({"tool_names": ["   "]}),
         json!({"tool_names": (0..11).map(|i| format!("t.{i}")).collect::<Vec<_>>()}),
         json!({"tool_names": [123]}),
     ] {

@@ -447,7 +447,7 @@ struct Registry {
 struct ServerInner {
     parsed: ParsedDescriptor,
     protovalidate_enabled: AtomicBool,
-    lazy_mcp_catalog: OnceLock<Vec<Value>>,
+    lazy_mcp_catalog: OnceLock<Arc<[Value]>>,
     lazy_mcp_index: OnceLock<Arc<LazyToolIndex>>,
     registry: RwLock<Registry>,
 }
@@ -1111,8 +1111,15 @@ impl Server {
 
     /// Returns the MCP `tools/list` payload according to the configured
     /// [`McpDiscoveryMode`]. In [`McpDiscoveryMode::Lazy`] after freeze, the
-    /// compact meta-tool list is built once and cached in a `OnceLock`.
+    /// compact meta-tool list is built once and cached as an `Arc<[Value]>`.
     pub fn mcp_tool_catalog(&self) -> Vec<Value> {
+        self.mcp_tool_catalog_shared().to_vec()
+    }
+
+    /// Returns a shared, refcounted handle to the MCP `tools/list` payload.
+    /// In [`McpDiscoveryMode::Lazy`] after freeze, repeated calls clone only
+    /// the `Arc` pointer without deep-cloning the cached JSON tool definitions.
+    pub fn mcp_tool_catalog_shared(&self) -> Arc<[Value]> {
         let (frozen, lazy_config) = {
             let registry = self.inner.registry.read();
             (
@@ -1121,16 +1128,16 @@ impl Server {
             )
         };
         let Some(config) = lazy_config else {
-            return self.tool_catalog();
+            return Arc::from(self.tool_catalog());
         };
         if frozen {
-            return self
-                .inner
-                .lazy_mcp_catalog
-                .get_or_init(|| mcp_discovery::lazy_tool_catalog(self, &config))
-                .clone();
+            return Arc::clone(
+                self.inner
+                    .lazy_mcp_catalog
+                    .get_or_init(|| Arc::from(mcp_discovery::lazy_tool_catalog(self, &config))),
+            );
         }
-        mcp_discovery::lazy_tool_catalog(self, &config)
+        Arc::from(mcp_discovery::lazy_tool_catalog(self, &config))
     }
 
     pub(crate) fn lazy_mcp_index(&self) -> &Arc<LazyToolIndex> {
