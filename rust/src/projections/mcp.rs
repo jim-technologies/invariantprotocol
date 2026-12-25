@@ -9,8 +9,12 @@
 //! array. The HTTP projection can also publish progress counts for that call.
 
 use crate::errors::error_payload;
+use crate::projections::mcp_discovery::{
+    self, LazyMetaTool, handle_lazy_describe, handle_lazy_search, parse_lazy_invoke,
+};
 use crate::server::{ProjectionContext, Server};
 use http::Extensions;
+pub use mcp_discovery::{LazyMcpConfig, McpDiscoveryMode};
 use parking_lot::Mutex;
 use prost_reflect::{DynamicMessage, SerializeOptions};
 use serde_json::{Value, json};
@@ -330,7 +334,7 @@ pub(crate) async fn mcp_dispatch_with_context(
         "tools/list" => json!({
             "jsonrpc": "2.0",
             "id": id,
-            "result": {"tools": server.tool_catalog()},
+            "result": {"tools": server.mcp_tool_catalog()},
         }),
         "tools/call" => {
             if !params.get("name").is_some_and(Value::is_string)
@@ -473,6 +477,56 @@ async fn tools_call(
 ) -> Result<Value, Status> {
     let tool_name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
+
+    if let McpDiscoveryMode::Lazy(config) = server.mcp_discovery_mode()
+        && let Some(meta_op) = config.match_meta_tool(tool_name)
+    {
+        return match meta_op {
+            LazyMetaTool::Search => Ok(handle_lazy_search(server, &config, id, &arguments)),
+            LazyMetaTool::Describe => Ok(handle_lazy_describe(server, &config, id, &arguments)),
+            LazyMetaTool::Invoke => {
+                let (target_name, target_args) = match parse_lazy_invoke(&config, &arguments) {
+                    Ok(parsed) => parsed,
+                    Err(status) => return Ok(error_result(id, &status)),
+                };
+                if server.tool(&target_name).is_none() {
+                    return Ok(error_result(
+                        id,
+                        &Status::not_found(format!("unknown tool: {target_name}")),
+                    ));
+                }
+                dispatch_registered_tool(
+                    server,
+                    id,
+                    &target_name,
+                    &target_args,
+                    metadata,
+                    extensions,
+                    projection,
+                    response,
+                )
+                .await
+            }
+        };
+    }
+
+    dispatch_registered_tool(
+        server, id, tool_name, &arguments, metadata, extensions, projection, response,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_registered_tool(
+    server: &Arc<Server>,
+    id: Value,
+    tool_name: &str,
+    arguments: &Value,
+    metadata: MetadataMap,
+    extensions: Extensions,
+    projection: Option<ProjectionContext>,
+    response: McpResponseOptions,
+) -> Result<Value, Status> {
     let Some(tool) = server.tool(tool_name) else {
         return Ok(json!({
             "jsonrpc": "2.0",
@@ -481,7 +535,7 @@ async fn tools_call(
         }));
     };
 
-    let request = match build_dyn_request(&tool, &arguments) {
+    let request = match build_dyn_request(&tool, arguments) {
         Ok(r) => r,
         Err(s) => return Ok(error_result(id, &s)),
     };

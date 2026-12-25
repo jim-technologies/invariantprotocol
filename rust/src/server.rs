@@ -1,6 +1,8 @@
 //! Canonical generated-tonic registration plus shared typed dispatch.
 
 use crate::descriptor::ParsedDescriptor;
+use crate::projections::mcp_discovery::{self, LazyToolIndex};
+pub use crate::projections::mcp_discovery::{LazyMcpConfig, McpDiscoveryMode};
 use crate::protovalidate::ProtovalidateState;
 use crate::schema::SchemaGen;
 use futures::FutureExt;
@@ -14,8 +16,8 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::panic::AssertUnwindSafe;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -436,11 +438,13 @@ struct Registry {
     http_shutdown_timeout: Option<Duration>,
     method_configs: BTreeMap<String, MethodConfig>,
     protovalidate: Option<Arc<ProtovalidateState>>,
+    mcp_discovery_mode: McpDiscoveryMode,
 }
 
 struct ServerInner {
     parsed: ParsedDescriptor,
     protovalidate_enabled: AtomicBool,
+    lazy_mcp_index: OnceLock<Arc<LazyToolIndex>>,
     registry: RwLock<Registry>,
 }
 
@@ -466,6 +470,7 @@ impl Server {
             inner: Arc::new(ServerInner {
                 parsed,
                 protovalidate_enabled: AtomicBool::new(false),
+                lazy_mcp_index: OnceLock::new(),
                 registry: RwLock::new(Registry {
                     phase: Phase::Configuring,
                     tools: BTreeMap::new(),
@@ -484,6 +489,7 @@ impl Server {
                     http_shutdown_timeout: None,
                     method_configs: BTreeMap::new(),
                     protovalidate: None,
+                    mcp_discovery_mode: McpDiscoveryMode::Full,
                 }),
             }),
         }
@@ -1060,6 +1066,52 @@ impl Server {
     /// Returns `true` when runtime `buf.validate` request validation is enabled.
     pub fn protovalidate_enabled(&self) -> bool {
         self.inner.protovalidate_enabled.load(Ordering::Acquire)
+    }
+
+    /// Configure how registered tools are surfaced through MCP `tools/list`.
+    ///
+    /// Defaults to [`McpDiscoveryMode::Full`]. Selecting
+    /// [`McpDiscoveryMode::Lazy`] replaces the full tool list with three compact
+    /// discovery meta-tools (`<prefix>_search`, `<prefix>_describe`,
+    /// `<prefix>_invoke`) plus any explicitly pinned tools.
+    pub fn set_mcp_discovery_mode(&self, mode: McpDiscoveryMode) -> Result<(), Status> {
+        let mode = match mode {
+            McpDiscoveryMode::Full => McpDiscoveryMode::Full,
+            McpDiscoveryMode::Lazy(config) => {
+                McpDiscoveryMode::Lazy(config.validate_and_normalize()?)
+            }
+        };
+        let mut registry = self.inner.registry.write();
+        ensure_configuring(&registry, "MCP discovery mode")?;
+        registry.mcp_discovery_mode = mode;
+        Ok(())
+    }
+
+    /// Builder-style variant of [`Self::set_mcp_discovery_mode`].
+    pub fn with_mcp_discovery_mode(self, mode: McpDiscoveryMode) -> Result<Self, Status> {
+        self.set_mcp_discovery_mode(mode)?;
+        Ok(self)
+    }
+
+    /// Returns the active MCP discovery mode for this server.
+    pub fn mcp_discovery_mode(&self) -> McpDiscoveryMode {
+        self.inner.registry.read().mcp_discovery_mode.clone()
+    }
+
+    /// Returns the MCP `tools/list` payload according to the configured
+    /// [`McpDiscoveryMode`].
+    pub fn mcp_tool_catalog(&self) -> Vec<Value> {
+        match self.mcp_discovery_mode() {
+            McpDiscoveryMode::Full => self.tool_catalog(),
+            McpDiscoveryMode::Lazy(config) => mcp_discovery::lazy_tool_catalog(self, &config),
+        }
+    }
+
+    pub(crate) fn lazy_mcp_index(&self) -> &Arc<LazyToolIndex> {
+        self.inner.lazy_mcp_index.get_or_init(|| {
+            let tools = self.tools_snapshot();
+            Arc::new(LazyToolIndex::build(&tools, &self.inner.parsed))
+        })
     }
 
     fn protovalidate_state(&self) -> Option<Arc<ProtovalidateState>> {
