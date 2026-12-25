@@ -70,6 +70,8 @@ impl Default for HttpRouterOptions {
 struct HttpRouterState {
     server: Arc<Server>,
     unprefixed_error_headers: Arc<BTreeSet<String>>,
+    openapi_json: Option<Bytes>,
+    llms_txt: Option<Bytes>,
 }
 
 /// Build the axum `Router` mounting all Connect tool endpoints + catalog +
@@ -89,6 +91,17 @@ pub fn http_router_with_options(server: Arc<Server>, options: HttpRouterOptions)
         .route("/healthz", get(health_handler))
         .route("/readyz", get(health_handler));
 
+    let (openapi_json, llms_txt) = if let Some(docs_config) = server.docs_config() {
+        router = router
+            .route("/openapi.json", get(openapi_handler))
+            .route("/llms.txt", get(llms_txt_handler));
+        let spec_bytes = serde_json::to_vec(&server.openapi_spec(&docs_config)).unwrap_or_default();
+        let llms_bytes = server.llms_txt(&docs_config).into_bytes();
+        (Some(Bytes::from(spec_bytes)), Some(Bytes::from(llms_bytes)))
+    } else {
+        (None, None)
+    };
+
     if options.enable_mcp {
         router = router.route("/mcp", any(mcp_http_handler));
     }
@@ -107,6 +120,8 @@ pub fn http_router_with_options(server: Arc<Server>, options: HttpRouterOptions)
                 .map(|header| header.to_ascii_lowercase())
                 .collect(),
         ),
+        openapi_json,
+        llms_txt,
     };
 
     router.fallback(not_found).with_state(state)
@@ -142,6 +157,48 @@ async fn descriptor_handler(State(state): State<HttpRouterState>) -> impl IntoRe
 
 async fn health_handler() -> impl IntoResponse {
     json_response(StatusCode::OK, &json!({"status": "ok"}))
+}
+
+async fn openapi_handler(State(state): State<HttpRouterState>) -> Response {
+    let Some(bytes) = state.openapi_json else {
+        return not_found().await.into_response();
+    };
+    (
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static(CONTENT_TYPE_JSON),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=60"),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn llms_txt_handler(State(state): State<HttpRouterState>) -> Response {
+    let Some(bytes) = state.llms_txt else {
+        return not_found().await.into_response();
+    };
+    (
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/markdown; charset=utf-8"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("public, max-age=60"),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn not_found() -> impl IntoResponse {

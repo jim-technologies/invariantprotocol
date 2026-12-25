@@ -464,7 +464,7 @@ fn tokenize(text: &str) -> Vec<String> {
     tokens
 }
 
-fn first_sentence_summary(text: &str, max_chars: usize) -> String {
+pub(crate) fn first_sentence_summary(text: &str, max_chars: usize) -> String {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
         return String::new();
@@ -747,13 +747,19 @@ fn meta_error_result(id: Value, err: &Status) -> Value {
 // ---------- Protovalidate metadata enrichment for `_describe` ----------
 
 #[cfg(feature = "protovalidate")]
-fn enrich_schema_with_protovalidate(desc: &prost_reflect::MessageDescriptor, schema: &mut Value) {
+pub(crate) fn enrich_schema_with_protovalidate(
+    desc: &prost_reflect::MessageDescriptor,
+    schema: &mut Value,
+) {
     let mut visiting = BTreeSet::new();
     enrich_message_schema(desc, schema, &mut visiting);
 }
 
 #[cfg(not(feature = "protovalidate"))]
-fn enrich_schema_with_protovalidate(_desc: &prost_reflect::MessageDescriptor, _schema: &mut Value) {
+pub(crate) fn enrich_schema_with_protovalidate(
+    _desc: &prost_reflect::MessageDescriptor,
+    _schema: &mut Value,
+) {
 }
 
 #[cfg(feature = "protovalidate")]

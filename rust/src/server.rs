@@ -3,6 +3,8 @@
 use crate::descriptor::ParsedDescriptor;
 use crate::projections::mcp_discovery::{self, LazyToolIndex};
 pub use crate::projections::mcp_discovery::{LazyMcpConfig, McpDiscoveryMode};
+use crate::projections::openapi;
+pub use crate::projections::openapi::OpenApiConfig;
 use crate::protovalidate::ProtovalidateState;
 use crate::schema::SchemaGen;
 use futures::FutureExt;
@@ -439,6 +441,7 @@ struct Registry {
     method_configs: BTreeMap<String, MethodConfig>,
     protovalidate: Option<Arc<ProtovalidateState>>,
     mcp_discovery_mode: McpDiscoveryMode,
+    docs_config: Option<OpenApiConfig>,
 }
 
 struct ServerInner {
@@ -490,6 +493,7 @@ impl Server {
                     method_configs: BTreeMap::new(),
                     protovalidate: None,
                     mcp_discovery_mode: McpDiscoveryMode::Full,
+                    docs_config: None,
                 }),
             }),
         }
@@ -1112,6 +1116,42 @@ impl Server {
             let tools = self.tools_snapshot();
             Arc::new(LazyToolIndex::build(&tools, &self.inner.parsed))
         })
+    }
+
+    /// Enable or disable opt-in HTTP documentation endpoints (`GET /openapi.json`
+    /// and `GET /llms.txt`). Disabled (`None`) by default for fail-closed exposure.
+    pub fn set_docs_config(&self, config: Option<OpenApiConfig>) -> Result<(), Status> {
+        let config = match config {
+            Some(cfg) => Some(cfg.validate()?),
+            None => None,
+        };
+        let mut registry = self.inner.registry.write();
+        ensure_configuring(&registry, "docs configuration")?;
+        registry.docs_config = config;
+        Ok(())
+    }
+
+    /// Builder-style variant of [`Self::set_docs_config`].
+    pub fn with_docs_config(self, config: Option<OpenApiConfig>) -> Result<Self, Status> {
+        self.set_docs_config(config)?;
+        Ok(self)
+    }
+
+    /// Returns the configured HTTP documentation settings, if enabled.
+    pub fn docs_config(&self) -> Option<OpenApiConfig> {
+        self.inner.registry.read().docs_config.clone()
+    }
+
+    /// Render a deterministic OpenAPI 3.1.0 JSON document for all visible
+    /// registered unary RPCs.
+    pub fn openapi_spec(&self, config: &OpenApiConfig) -> Value {
+        openapi::openapi_spec(self, config)
+    }
+
+    /// Render crisp `llms.txt` Markdown documentation for all visible
+    /// registered services and RPCs.
+    pub fn llms_txt(&self, config: &OpenApiConfig) -> String {
+        openapi::llms_txt(self, config)
     }
 
     fn protovalidate_state(&self) -> Option<Arc<ProtovalidateState>> {
