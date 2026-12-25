@@ -11,6 +11,7 @@ pub mod data_schema;
 pub mod descriptor;
 pub mod errors;
 pub mod projections;
+mod protovalidate;
 pub mod schema;
 pub mod server;
 
@@ -51,9 +52,9 @@ pub use data_schema::{
 pub use descriptor::{MethodInfo, ParsedDescriptor, ServiceInfo};
 pub use server::{
     BoxResponseStream, DynamicResponseStream, ErasedRequest, ErasedResponse, HTTPMetadataMapper,
-    MethodConfig, NativeService, ProjectionContext, Server, ServerCallInfo, ServiceRegistration,
-    SharedHandler, SharedStreamMiddleware, SharedUnaryMiddleware, Tool,
-    default_http_metadata_mapper,
+    LazyMcpConfig, McpDiscoveryMode, MethodConfig, NativeService, OpenApiConfig, ProjectionContext,
+    Server, ServerCallInfo, ServiceRegistration, SharedHandler, SharedStreamMiddleware,
+    SharedUnaryMiddleware, Tool, default_http_metadata_mapper,
 };
 pub use tonic::{Code, Request, Response, Status};
 

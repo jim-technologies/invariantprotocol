@@ -5,7 +5,7 @@ mod common;
 use common::{TestGreetService, greet, registered_server};
 use invariant::{
     BoxResponseStream, Code, MethodConfig, ProjectionContext, Response, Status,
-    projections::http::http_router,
+    projections::http::{HttpRouterOptions, http_router, http_router_with_options},
 };
 use prost::Message;
 use serde_json::json;
@@ -16,6 +16,19 @@ use tonic_types::{ErrorDetails, StatusExt};
 
 async fn start_http(server: Arc<invariant::Server>) -> (String, tokio::task::JoinHandle<()>) {
     let app = http_router(server);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (format!("http://{address}"), task)
+}
+
+async fn start_http_with_options(
+    server: Arc<invariant::Server>,
+    options: HttpRouterOptions,
+) -> (String, tokio::task::JoinHandle<()>) {
+    let app = http_router_with_options(server, options);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
@@ -1523,5 +1536,160 @@ async fn mcp_http_rejects_malformed_connect_timeouts() {
             "{invalid_timeout:?}"
         );
     }
+    task.abort();
+}
+
+#[tokio::test]
+async fn http_router_options_can_disable_mcp_while_serving_rpc_routes() {
+    let options = HttpRouterOptions {
+        enable_mcp: false,
+        ..Default::default()
+    };
+    let (url, task) =
+        start_http_with_options(registered_server(TestGreetService::default()), options).await;
+    let client = reqwest::Client::new();
+
+    let post_mcp = client
+        .post(format!("{url}/mcp"))
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .json(&mcp_initialize("2025-11-25"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(post_mcp.status(), 404);
+    assert_eq!(
+        post_mcp.json::<serde_json::Value>().await.unwrap()["code"],
+        "not_found"
+    );
+
+    let get_mcp = client.get(format!("{url}/mcp")).send().await.unwrap();
+    assert_eq!(get_mcp.status(), 404);
+
+    let rpc = client
+        .post(format!("{url}/greet.v1.GreetService/Greet"))
+        .json(&json!({"name": "Ada"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rpc.status(), 200);
+    assert_eq!(
+        rpc.json::<serde_json::Value>().await.unwrap()["message"],
+        "Hi Ada"
+    );
+
+    let health = client.get(format!("{url}/healthz")).send().await.unwrap();
+    assert_eq!(health.status(), 200);
+    task.abort();
+}
+
+#[tokio::test]
+async fn http_router_options_emit_configured_unprefixed_error_headers() {
+    let service = TestGreetService::default().with_greet(|_| async {
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        metadata.insert("medallion-idempotency-outcome", "recorded".parse().unwrap());
+        metadata.insert("x-error-id", "error-5".parse().unwrap());
+        metadata.insert("content-type", "text/plain".parse().unwrap());
+        Err(Status::with_metadata(
+            Code::FailedPrecondition,
+            "duplicate request",
+            metadata,
+        ))
+    });
+    let options = HttpRouterOptions {
+        enable_mcp: true,
+        unprefixed_error_headers: vec![
+            "medallion-idempotency-outcome".into(),
+            "content-type".into(),
+        ],
+    };
+    let (url, task) = start_http_with_options(registered_server(service), options).await;
+    let client = reqwest::Client::new();
+
+    for response in [
+        client
+            .post(format!("{url}/greet.v1.GreetService/Greet"))
+            .json(&json!({"name": "Ada"}))
+            .send()
+            .await
+            .unwrap(),
+        client
+            .post(format!("{url}/greet.v1.GreetService/Greet"))
+            .header("content-type", "application/proto")
+            .body(
+                greet::GreetRequest {
+                    name: "Ada".into(),
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+            )
+            .send()
+            .await
+            .unwrap(),
+    ] {
+        assert_eq!(response.status(), 400);
+        assert_eq!(
+            response.headers()["medallion-idempotency-outcome"],
+            "recorded"
+        );
+        assert!(
+            !response
+                .headers()
+                .contains_key("trailer-medallion-idempotency-outcome")
+        );
+        assert_eq!(response.headers()["trailer-x-error-id"], "error-5");
+        assert!(!response.headers().contains_key("x-error-id"));
+        assert_eq!(response.headers()["content-type"], "application/json");
+    }
+    task.abort();
+}
+
+#[tokio::test]
+async fn default_http_router_preserves_mcp_and_trailer_prefixed_error_headers() {
+    let defaults = HttpRouterOptions::default();
+    assert!(defaults.enable_mcp);
+    assert!(defaults.unprefixed_error_headers.is_empty());
+
+    let service = TestGreetService::default().with_greet(|_| async {
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        metadata.insert("medallion-idempotency-outcome", "recorded".parse().unwrap());
+        metadata.insert("x-error-id", "error-5".parse().unwrap());
+        Err(Status::with_metadata(
+            Code::FailedPrecondition,
+            "duplicate request",
+            metadata,
+        ))
+    });
+    let (url, task) = start_http(registered_server(service)).await;
+    let client = reqwest::Client::new();
+
+    let mcp = client
+        .post(format!("{url}/mcp"))
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .json(&mcp_initialize("2025-11-25"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(mcp.status(), 200);
+
+    let response = client
+        .post(format!("{url}/greet.v1.GreetService/Greet"))
+        .json(&json!({"name": "Ada"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 400);
+    assert_eq!(
+        response.headers()["trailer-medallion-idempotency-outcome"],
+        "recorded"
+    );
+    assert!(
+        !response
+            .headers()
+            .contains_key("medallion-idempotency-outcome")
+    );
+    assert_eq!(response.headers()["trailer-x-error-id"], "error-5");
+    assert!(!response.headers().contains_key("x-error-id"));
     task.abort();
 }

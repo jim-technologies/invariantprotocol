@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use invariant::cdc::v1::source_extension::Representation;
@@ -143,7 +143,7 @@ fn cloud_event(record: &ChangeRecord) -> CloudEvent {
         source: "urn:invariant:test:source:inventory".into(),
         spec_version: "1.0".into(),
         r#type: EVENT_TYPE.into(),
-        attributes: HashMap::from([
+        attributes: BTreeMap::from([
             (
                 "time".into(),
                 attribute(Attr::CeTimestamp(timestamp(1_721_234_567, 123_456_789))),

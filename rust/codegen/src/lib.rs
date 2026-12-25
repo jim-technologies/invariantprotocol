@@ -9,11 +9,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Create the conventional generator. Generated code uses `::invariant` as
-/// the runtime crate path; override it only when the dependency is renamed.
+/// the runtime crate path and `BTreeMap` for protobuf `map<K, V>` fields so
+/// wire encoding is deterministic.
 pub fn configure() -> Builder {
     Builder {
         out_dir: None,
         runtime_path: "::invariant".to_string(),
+        use_btree_map: true,
     }
 }
 
@@ -21,6 +23,7 @@ pub fn configure() -> Builder {
 pub struct Builder {
     out_dir: Option<PathBuf>,
     runtime_path: String,
+    use_btree_map: bool,
 }
 
 impl Builder {
@@ -31,6 +34,12 @@ impl Builder {
 
     pub fn runtime_path(mut self, path: impl Into<String>) -> Self {
         self.runtime_path = path.into();
+        self
+    }
+
+    /// Generate `HashMap` instead of `BTreeMap` for protobuf `map<K, V>` fields.
+    pub fn use_hash_map(mut self) -> Self {
+        self.use_btree_map = false;
         self
     }
 
@@ -45,6 +54,9 @@ impl Builder {
         };
         let mut config = prost_build::Config::new();
         config.enable_type_names();
+        if self.use_btree_map {
+            config.btree_map(["."]);
+        }
         if let Some(path) = self.out_dir {
             config.out_dir(path);
         }
@@ -212,7 +224,7 @@ fn adapter_method(runtime: &str, service_name: &str, method: &Method) -> String 
         request: ::tonic::Request<{input}>,
     ) -> ::core::result::Result<::tonic::Response<Self::{associated}>, ::tonic::Status> {{
         let implementation = self.implementation.clone();
-        self.server.invoke_typed_stream(request, {info}, move |request| {{
+        self.server.invoke_typed_server_stream(request, {info}, move |request| {{
             let implementation = implementation.clone();
             async move {{
                 let response = implementation.{name}(request).await?;

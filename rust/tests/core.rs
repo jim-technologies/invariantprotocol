@@ -251,3 +251,45 @@ fn generated_service_trait_is_the_application_contract() {
     let _: fn(&Server, TestGreetService) -> Result<(), Status> =
         greet::register_greet_service_server;
 }
+
+#[test]
+fn generated_map_fields_use_btree_map_and_encode_deterministically() {
+    let entries = [
+        ("zulu", "last"),
+        ("alpha", "first"),
+        ("mike", "middle"),
+        ("delta", "fourth"),
+        ("bravo", "second"),
+        ("yankee", "penultimate"),
+    ];
+    let forward: std::collections::BTreeMap<String, String> = entries
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    let reverse: std::collections::BTreeMap<String, String> = entries
+        .iter()
+        .rev()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+
+    let expected = greet::GreetRequest {
+        name: "Ada".into(),
+        tags: forward,
+        ..Default::default()
+    }
+    .encode_to_vec();
+
+    for _ in 0..32 {
+        let encoded = greet::GreetRequest {
+            name: "Ada".into(),
+            tags: reverse.clone(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        assert_eq!(encoded, expected);
+    }
+
+    let decoded = greet::GreetRequest::decode(expected.as_slice()).unwrap();
+    let keys: Vec<&str> = decoded.tags.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["alpha", "bravo", "delta", "mike", "yankee", "zulu"]);
+}

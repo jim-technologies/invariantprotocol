@@ -32,6 +32,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cardinality_bytes,
         )?;
         invariant_protocol_codegen::configure().compile_fds(cardinality_fds)?;
+
+        let validate_image = root.join("rust/tests/fixtures/protovalidate/validate.binpb");
+        println!("cargo:rerun-if-changed={}", validate_image.display());
+        let validate_bytes = std::fs::read(validate_image)?;
+        let validate_fds = FileDescriptorSet::decode(validate_bytes.as_slice())?;
+        std::fs::write(
+            std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"))
+                .join("validate.binpb"),
+            validate_bytes,
+        )?;
+        invariant_protocol_codegen::configure().compile_fds(validate_fds)?;
     }
     Ok(())
 }
