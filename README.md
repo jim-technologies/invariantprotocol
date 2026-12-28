@@ -77,6 +77,6 @@ flox activate -- make validate
 CI and releases run `make validate-full`. Use `make generate` after protobuf
 changes and `make audit` for dependency, Git-install, and integration checks.
 See the [contributor instructions](AGENTS.md) and
-[Makefile contract](MAKEFILE-CONTRACT.md).
+[Makefile contract](docs/MAKEFILE-CONTRACT.md).
 
 [Apache-2.0](LICENSE)

@@ -10,7 +10,7 @@
 | Compile or evolve a data schema | [SchemaBundle](data-schemas.md), [SQLite mapping](sqlite-schema.md) |
 | Translate change records | [CDC](cdc.md) |
 | Import an OpenAPI contract into protobuf | [OpenAPI importer](openapi-import.md) |
-| Contribute or validate a change | [Agent instructions](../AGENTS.md), [Makefile contract](../MAKEFILE-CONTRACT.md) |
+| Contribute or validate a change | [Agent instructions](../AGENTS.md), [Makefile contract](MAKEFILE-CONTRACT.md) |
 
 The authored contracts live in [protobuf](../proto/). The checked-in
 descriptor and generated bindings come from those sources.

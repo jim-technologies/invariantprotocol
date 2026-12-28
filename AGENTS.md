@@ -5,7 +5,7 @@
 | RPC dispatch, HTTP, MCP, or CLI | [Serving](docs/serving.md), [runtime stacks](docs/runtime-stacks.md) |
 | Portable SDK behavior | [Feature parity](conformance/feature-parity.json), [parity rules](docs/feature-parity.md) |
 | Data types, evolution, or rendering | [Data contracts](docs/data-schemas.md), [CDC](docs/cdc.md) |
-| Dependencies, validation, or release | [Flox manifest](.flox/env/manifest.toml), [Makefile contract](MAKEFILE-CONTRACT.md) |
+| Dependencies, validation, or release | [Flox manifest](.flox/env/manifest.toml), [Makefile contract](docs/MAKEFILE-CONTRACT.md) |
 
 ## Contract and dispatch
 
