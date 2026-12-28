@@ -937,6 +937,8 @@ async def test_mcp_http_transport_headers_and_get(stream_server):
             ):
                 response = await client.post("/mcp", json=initialize, headers={"Accept": accept})
                 assert response.status_code == 406
+                assert "application/json" in response.json()["message"]
+                assert "text/event-stream" in response.json()["message"]
 
             origin = await client.post(
                 "/mcp",
@@ -944,6 +946,7 @@ async def test_mcp_http_transport_headers_and_get(stream_server):
                 headers={**_MCP_ACCEPT, "Origin": "https://example.test"},
             )
             assert origin.status_code == 403
+            assert "Origin" in origin.json()["message"]
             for method in ("GET", "DELETE"):
                 hostile = await client.request(
                     method,
@@ -951,6 +954,7 @@ async def test_mcp_http_transport_headers_and_get(stream_server):
                     headers={"Origin": "https://example.test"},
                 )
                 assert hostile.status_code == 403
+                assert "Origin" in hostile.json()["message"]
 
             unsupported_content_type = await client.post(
                 "/mcp",
@@ -958,6 +962,7 @@ async def test_mcp_http_transport_headers_and_get(stream_server):
                 headers={**_MCP_HEADERS, "Content-Type": "text/plain"},
             )
             assert unsupported_content_type.status_code == 415
+            assert "Content-Type" in unsupported_content_type.json()["message"]
 
             for protocol_version in (None, "2099-01-01"):
                 headers = dict(_MCP_ACCEPT)
@@ -965,6 +970,7 @@ async def test_mcp_http_transport_headers_and_get(stream_server):
                     headers["MCP-Protocol-Version"] = protocol_version
                 response = await client.post("/mcp", json=tools_list, headers=headers)
                 assert response.status_code == 400
+                assert "MCP-Protocol-Version" in response.json()["error"]["message"]
 
             unsupported_initialize = await client.post(
                 "/mcp",

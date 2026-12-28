@@ -206,6 +206,44 @@ async def test_greet_cli_preserves_status():
         await server.stop()
 
 
+async def test_run_cli_and_stream_cli_forward_explicit_context():
+    from invariant.projection_context import ProjectionContext
+    from invariant.projections.cli import run_cli, stream_cli
+
+    seen_peers: list[str] = []
+
+    class PeerServicer:
+        async def Greet(self, request, context):
+            seen_peers.append(context.peer())
+            return greet_pb2.GreetResponse(message=f"Hi {request.name}")
+
+    server = Server.from_descriptor(DESCRIPTOR_PATH)
+    register_greet(server, PeerServicer())
+    context = ProjectionContext(peer="custom:cli-caller")
+    try:
+        resp = await run_cli(
+            server,
+            ["greet.v1.GreetService", "Greet", "-r", '{"name":"A"}'],
+            context=context,
+        )
+        assert isinstance(resp, greet_pb2.GreetResponse)
+        assert resp.message == "Hi A"
+        assert not context.done()
+
+        written: list[str] = []
+        await stream_cli(
+            server,
+            ["greet.v1.GreetService", "Greet", "-r", '{"name":"B"}'],
+            written.append,
+            context=context,
+        )
+        assert json.loads(written[0])["message"] == "Hi B"
+        assert seen_peers == ["custom:cli-caller", "custom:cli-caller"]
+    finally:
+        context.finish()
+        await server.stop()
+
+
 async def test_greet_cli_task_cancellation_reaches_handler():
     started = asyncio.Event()
     cancelled = asyncio.Event()

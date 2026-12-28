@@ -29,7 +29,12 @@ if TYPE_CHECKING:
     from invariant.server import Server
 
 
-async def run_cli(server: Server, args: list[str]) -> Message | str:
+async def run_cli(
+    server: Server,
+    args: list[str],
+    *,
+    context: ProjectionContext | None = None,
+) -> Message | str:
     """Execute a CLI command and return the response as a proto Message (or help string).
 
     Buffers stream output into a newline-delimited string. Useful for tests and
@@ -41,7 +46,9 @@ async def run_cli(server: Server, args: list[str]) -> Message | str:
 
     service_name, method_name, request_value = _split_args(args)
     tool, request = _prepare(server, service_name, method_name, request_value)
-    context = ProjectionContext(peer="invariant:cli")
+    owns_context = context is None
+    if context is None:
+        context = ProjectionContext(peer="invariant:cli")
     try:
         if tool.server_streaming:
             lines: list[str] = []
@@ -51,10 +58,17 @@ async def run_cli(server: Server, args: list[str]) -> Message | str:
 
         return await server._invoke(tool, request, context)
     finally:
-        context.finish(cancelled=context.cancelled())
+        if owns_context:
+            context.finish(cancelled=context.cancelled())
 
 
-async def stream_cli(server: Server, args: list[str], write) -> None:
+async def stream_cli(
+    server: Server,
+    args: list[str],
+    write,
+    *,
+    context: ProjectionContext | None = None,
+) -> None:
     """Execute a CLI command, calling ``write`` per output piece — streamed.
 
     Use this when output must reach the user as soon as it is produced —
@@ -75,7 +89,9 @@ async def stream_cli(server: Server, args: list[str], write) -> None:
 
     service_name, method_name, request_value = _split_args(args)
     tool, request = _prepare(server, service_name, method_name, request_value)
-    context = ProjectionContext(peer="invariant:cli")
+    owns_context = context is None
+    if context is None:
+        context = ProjectionContext(peer="invariant:cli")
     try:
         if tool.server_streaming:
             async for msg in server._invoke_stream(tool, request, context):
@@ -88,7 +104,8 @@ async def stream_cli(server: Server, args: list[str], write) -> None:
             return
         write(json_format.MessageToJson(response, indent=2))
     finally:
-        context.finish(cancelled=context.cancelled())
+        if owns_context:
+            context.finish(cancelled=context.cancelled())
 
 
 def _prepare(server: Server, service_name: str, method_name: str, request_value):
@@ -172,13 +189,19 @@ def _split_args(
 
     # ServiceName
     if i >= len(args) or args[i].startswith("-"):
-        raise ValueError("Expected ServiceName as first argument.")
+        raise ValueError(
+            "Expected ServiceName as first argument (example: package.ServiceName Method). "
+            "Run with --help to list available methods."
+        )
     service_name = args[i]
     i += 1
 
     # Method
     if i >= len(args) or args[i].startswith("-"):
-        raise ValueError("Expected Method name after ServiceName.")
+        raise ValueError(
+            "Expected Method name after ServiceName (example: package.ServiceName Method). "
+            "Run with --help to list available methods."
+        )
     method_name = args[i]
     i += 1
 
@@ -187,11 +210,11 @@ def _split_args(
     if i < len(args) and args[i] == "-r":
         i += 1
         if i >= len(args):
-            raise ValueError("Missing value after -r.")
+            raise ValueError("Missing value after -r (pass a .json/.binpb/.pb file path or inline JSON).")
         request_value = args[i]
         i += 1
     if i < len(args):
-        raise ValueError(f"Unexpected argument: {args[i]}")
+        raise ValueError(f"Unexpected argument: {args[i]} (expected: <package.ServiceName> <Method> [-r request]).")
 
     return service_name, method_name, request_value
 

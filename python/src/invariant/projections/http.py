@@ -125,7 +125,14 @@ def build_asgi_app(server: Server):
             return
         if path == "/mcp":
             if "origin" in headers:
-                await _send_status(send, 403)
+                await _send_json(
+                    send,
+                    403,
+                    {
+                        "code": "permission_denied",
+                        "message": "Origin header is not allowed on /mcp.",
+                    },
+                )
                 return
             # The optional SSE receive stream is not offered.
             await _send_status(send, 405, extra_headers=((b"allow", b"POST"),))
@@ -926,14 +933,35 @@ async def _serve_mcp_http(
     )
 
     if "origin" in headers:
-        await _send_status(send, 403)
+        await _send_json(
+            send,
+            403,
+            {
+                "code": "permission_denied",
+                "message": "Origin header is not allowed on /mcp.",
+            },
+        )
         return
     if not _accepts_mcp_response_types(",".join(headers.values_for("accept"))):
-        await _send_status(send, 406)
+        await _send_json(
+            send,
+            406,
+            {
+                "code": "failed_precondition",
+                "message": "Accept header must include both application/json and text/event-stream.",
+            },
+        )
         return
     content_types = headers.values_for("content-type")
     if len(content_types) != 1 or not _match_content_type(content_types[0], "application/json"):
-        await _send_status(send, 415)
+        await _send_json(
+            send,
+            415,
+            {
+                "code": "invalid_argument",
+                "message": "Content-Type header must be application/json.",
+            },
+        )
         return
 
     context: ProjectionContext | None = None
@@ -974,7 +1002,20 @@ async def _serve_mcp_http(
                 versions = headers.values_for("mcp-protocol-version")
                 initial_without_version = msg.get("method") == "initialize" and not versions
                 if not initial_without_version and (len(versions) != 1 or versions[0] != _PROTOCOL_VERSION):
-                    return "status", 400
+                    return (
+                        "json_status",
+                        (
+                            400,
+                            {
+                                "jsonrpc": "2.0",
+                                "id": msg.get("id"),
+                                "error": {
+                                    "code": -32020,
+                                    "message": f"MCP-Protocol-Version header must be {_PROTOCOL_VERSION}.",
+                                },
+                            },
+                        ),
+                    )
 
                 if _is_client_response(msg) or "id" not in msg:
                     return "status", 202
@@ -1018,7 +1059,7 @@ async def _serve_mcp_http(
         await _send_status(send, value)
         return
     status = 200
-    if outcome == "modern_reply":
+    if outcome in ("modern_reply", "json_status"):
         status, value = value
     if result_fields and value and "result" in value:
         value["result"].update(result_fields)
