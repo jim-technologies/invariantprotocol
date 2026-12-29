@@ -2,10 +2,127 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from invariant.projection_context import ProjectionContext
 
 DEFAULT_HTTP_MESSAGE_BYTES = 16 * 1024 * 1024
+
+ASGIScope = dict[str, Any]
+ASGIReceive = Callable[[], Awaitable[dict[str, Any]]]
+ASGISend = Callable[[dict[str, Any]], Awaitable[None]]
+ASGIApp = Callable[[ASGIScope, ASGIReceive, ASGISend], Awaitable[None]]
+ASGIMiddleware = Callable[[ASGIApp], ASGIApp]
+LifespanFactory = Callable[[], AbstractAsyncContextManager[Any]]
+
+
+class HTTPHeaders(dict[str, str]):
+    """Case-normalized HTTP headers that retain repeated wire values."""
+
+    __slots__ = ("_all_values",)
+
+    def __init__(self, initial: Mapping[str, str] | Sequence[tuple[str, str]] = ()) -> None:
+        super().__init__()
+        self._all_values: dict[str, list[str]] = {}
+        items = initial.items() if isinstance(initial, Mapping) else initial
+        for raw_key, value in items:
+            self.add(raw_key.lower(), value)
+
+    def add(self, key: str, value: str) -> None:
+        normalized = key.lower()
+        self[normalized] = value
+        self._all_values.setdefault(normalized, []).append(value)
+
+    def values_for(self, key: str) -> Sequence[str]:
+        return self._all_values.get(key.lower(), ())
+
+    def getlist(self, key: str) -> list[str]:
+        return list(self._all_values.get(key.lower(), ()))
+
+
+@dataclass(frozen=True, slots=True)
+class ASGIRoute:
+    """Custom pure-ASGI HTTP route mounted on ``Server.asgi_app``.
+
+    ``path`` may be an exact path (``"/version"``) or an AIP-127 / brace path
+    template (``"/v1/items/{item_id}"``, ``"/v1/items/{item_id}:upload"``).
+    Matched path variables are exposed in ``scope["path_params"]``.
+    """
+
+    path: str
+    handler: ASGIApp
+    methods: tuple[str, ...] = ("GET",)
+
+    def __post_init__(self) -> None:
+        if not self.path.startswith("/"):
+            raise ValueError(f"ASGI route path must start with '/': {self.path!r}")
+        raw_methods: Sequence[str] = (self.methods,) if isinstance(self.methods, str) else self.methods
+        normalized: list[str] = []
+        for method in raw_methods:
+            upper = method.strip().upper()
+            if not upper:
+                continue
+            if upper not in normalized:
+                normalized.append(upper)
+        if not normalized:
+            raise ValueError(f"ASGI route {self.path!r} must specify at least one HTTP method")
+        object.__setattr__(self, "methods", tuple(normalized))
+
+
+@dataclass(frozen=True, slots=True)
+class ASGIMount:
+    """Pure-ASGI sub-application mounted at a path prefix on ``Server.asgi_app``.
+
+    When ``strip_prefix`` is True (default), the prefix is moved from
+    ``scope["path"]`` into ``scope["root_path"]``. Set ``strip_prefix=False``
+    for sub-applications that route on the full unstripped wire path (such as
+    mounted RPC sub-applications).
+    """
+
+    prefix: str
+    app: ASGIApp
+    strip_prefix: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.prefix.startswith("/"):
+            raise ValueError(f"ASGI mount prefix must start with '/': {self.prefix!r}")
+        if self.prefix != "/" and self.prefix.endswith("/"):
+            object.__setattr__(self, "prefix", self.prefix.rstrip("/"))
+
+
+@dataclass(frozen=True, slots=True)
+class HTTPRequestInfo:
+    """Immutable inbound HTTP request metadata passed to ASGI composition hooks."""
+
+    method: str
+    path: str
+    raw_path: bytes
+    query_string: bytes
+    headers: HTTPHeaders
+    scope: ASGIScope
+    route_kind: str
+    service_full_name: str | None = None
+    method_name: str | None = None
+    tool_name: str | None = None
+    path_params: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+
+
+@dataclass(frozen=True, slots=True)
+class HTTPErrorResponse:
+    """Custom JSON HTTP error payload returned by an ASGI ``error_handler``."""
+
+    status_code: int
+    payload: dict[str, Any]
+    headers: tuple[tuple[str, str], ...] = ()
+
+
+HTTPContextFactory = Callable[[HTTPRequestInfo, "ProjectionContext"], Any]
+HTTPErrorHandler = Callable[[Exception, HTTPRequestInfo], HTTPErrorResponse | None]
 
 
 @dataclass

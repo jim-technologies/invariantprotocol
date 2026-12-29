@@ -38,6 +38,7 @@ class ProjectionContext(grpc.aio.ServicerContext[Any, Any]):
         "_owner",
         "_peer",
         "_trailing_metadata",
+        "state",
     )
 
     def __init__(
@@ -62,6 +63,7 @@ class ProjectionContext(grpc.aio.ServicerContext[Any, Any]):
         self._done = False
         self._callbacks: list[Callable[[ProjectionContext], None]] = []
         self._owner = asyncio.current_task()
+        self.state: dict[str, Any] = {}
 
     async def read(self) -> Any:
         raise InvariantError(grpc.StatusCode.UNIMPLEMENTED, "client-streaming projections are not supported")

@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine, Mapping, Sequenc
 from concurrent.futures import Executor
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import grpc
 from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
@@ -25,16 +25,34 @@ from google.protobuf.message import Message
 from invariant.descriptor import ParsedDescriptor
 from invariant.http_types import (
     DEFAULT_HTTP_MESSAGE_BYTES,
+    ASGIApp,
+    ASGIMiddleware,
+    ASGIMount,
+    ASGIRoute,
     ChannelOptions,
     HTTPAuth,
+    HTTPContextFactory,
+    HTTPErrorHandler,
     HTTPHeaderProvider,
     HTTPMetadataMapper,
     HTTPResponseObserver,
+    LifespanFactory,
     default_http_metadata_mapper,
 )
 from invariant.projection_context import ProjectionContext
+from invariant.projections.mcp_discovery import (
+    LazyMcpConfig,
+    LazyToolIndex,
+    MCPConfig,
+    McpDiscoveryMode,
+    MCPTool,
+    lazy_tool_catalog,
+)
 from invariant.schema import SchemaGenerator
 from invariant.version import package_version
+
+if TYPE_CHECKING:
+    from invariant.projections.http_transcoding import HTTPTranscodingRule
 
 
 class _RpcMethodHandler(Protocol):
@@ -148,6 +166,9 @@ class Server:
         self._connect_stream_max_response = DEFAULT_HTTP_MESSAGE_BYTES
         self._method_configs: dict[str, MethodConfig] = {}
         self._http_metadata_mapper: HTTPMetadataMapper = default_http_metadata_mapper
+        self._mcp_config: MCPConfig = MCPConfig()
+        self._mcp_extra_tools_by_name: dict[str, MCPTool] = {}
+        self._lazy_mcp_index: LazyToolIndex | None = None
         self._includes: list[str] = []
         self._excludes: list[str] = []
         self._registration_started = False
@@ -304,6 +325,111 @@ class Server:
         if mapper is None:
             mapper = default_http_metadata_mapper
         self._http_metadata_mapper = mapper
+
+    def set_mcp_discovery_mode(
+        self,
+        mode: McpDiscoveryMode,
+        config: LazyMcpConfig | None = None,
+    ) -> None:
+        """Configure how registered tools are surfaced through MCP ``tools/list``.
+
+        Defaults to ``McpDiscoveryMode.FULL``. Selecting ``McpDiscoveryMode.LAZY``
+        replaces the full tool list with three compact discovery meta-tools
+        (``<prefix>_search``, ``<prefix>_describe``, ``<prefix>_invoke``) plus
+        any configured ``pinned_tools`` and extra ``MCPTool`` registrations.
+        """
+        self._require_configuration_open("MCP discovery mode")
+        current = self._mcp_config
+        updated = MCPConfig(
+            discovery_mode=mode,
+            lazy=config if mode is McpDiscoveryMode.LAZY else (config if config is not None else None),
+            server_name=current.server_name,
+            server_version=current.server_version,
+            instructions=current.instructions,
+            supported_protocol_versions=current.supported_protocol_versions,
+            extra_tools=current.extra_tools,
+            tool_filter=current.tool_filter,
+            tool_metadata=current.tool_metadata,
+            before_invoke=current.before_invoke,
+            result_formatter=current.result_formatter,
+            error_formatter=current.error_formatter,
+            require_event_stream_accept=current.require_event_stream_accept,
+            require_protocol_version_header=current.require_protocol_version_header,
+            response_headers=current.response_headers,
+        ).validate_and_normalize()
+        self._mcp_config = updated
+        self._mcp_extra_tools_by_name = {tool.name: tool for tool in updated.extra_tools}
+        self._lazy_mcp_index = None
+
+    def configure_mcp(self, config: MCPConfig) -> None:
+        """Configure MCP discovery mode, identity, extra tools, filters, and hooks."""
+        self._require_configuration_open("MCP configuration")
+        normalized = config.validate_and_normalize()
+        self._mcp_config = normalized
+        self._mcp_extra_tools_by_name = {tool.name: tool for tool in normalized.extra_tools}
+        self._lazy_mcp_index = None
+
+    def add_mcp_tool(self, tool: MCPTool) -> None:
+        """Register an extra custom MCP tool alongside projected protobuf RPC tools."""
+        self._require_configuration_open("extra MCP tools")
+        current = self._mcp_config
+        updated = MCPConfig(
+            discovery_mode=current.discovery_mode,
+            lazy=current.lazy,
+            server_name=current.server_name,
+            server_version=current.server_version,
+            instructions=current.instructions,
+            supported_protocol_versions=current.supported_protocol_versions,
+            extra_tools=(*current.extra_tools, tool),
+            tool_filter=current.tool_filter,
+            tool_metadata=current.tool_metadata,
+            before_invoke=current.before_invoke,
+            result_formatter=current.result_formatter,
+            error_formatter=current.error_formatter,
+            require_event_stream_accept=current.require_event_stream_accept,
+            require_protocol_version_header=current.require_protocol_version_header,
+            response_headers=current.response_headers,
+        ).validate_and_normalize()
+        self._mcp_config = updated
+        self._mcp_extra_tools_by_name = {entry.name: entry for entry in updated.extra_tools}
+
+    @property
+    def mcp_discovery_mode(self) -> McpDiscoveryMode:
+        """Return the active MCP discovery mode."""
+        return self._mcp_config.discovery_mode
+
+    @property
+    def lazy_mcp_config(self) -> LazyMcpConfig | None:
+        """Return the active ``LazyMcpConfig`` when in ``McpDiscoveryMode.LAZY``, else None."""
+        return self._mcp_config.lazy
+
+    @property
+    def mcp_config(self) -> MCPConfig:
+        """Return the active immutable ``MCPConfig``."""
+        return self._mcp_config
+
+    def _mcp_server_name(self) -> str:
+        return self._mcp_config.server_name or self.name
+
+    def _mcp_server_version(self) -> str:
+        return self._mcp_config.server_version or self.version
+
+    def _mcp_extra_tool(self, name: str) -> MCPTool | None:
+        return self._mcp_extra_tools_by_name.get(name)
+
+    def _lazy_index(self) -> LazyToolIndex:
+        if self._lazy_mcp_index is None or not self._frozen:
+            index = LazyToolIndex.build(
+                list(self._tools.values()),
+                self._parsed,
+                self._schema_gen,
+                fds=self._fds,
+                tool_metadata=self._mcp_config.tool_metadata,
+            )
+            if self._frozen:
+                self._lazy_mcp_index = index
+            return index
+        return self._lazy_mcp_index
 
     def _method_limit(self, tool: _Tool, field: str, default: int) -> int:
         config = self._method_configs.get(f"/{tool.service_full_name}/{tool.method_name}")
@@ -918,22 +1044,84 @@ class Server:
             out.append(entry)
         return out
 
+    def mcp_tool_catalog(self, *, context: Any = None) -> list[dict[str, Any]]:
+        """Return the MCP ``tools/list`` payload according to ``mcp_discovery_mode``."""
+        if self._mcp_config.lazy is not None:
+            return lazy_tool_catalog(self, self._mcp_config.lazy, context=context)
+
+        tool_filter = self._mcp_config.tool_filter
+        out: list[dict[str, Any]] = []
+        for t in sorted(self._tools.values(), key=lambda item: item.name):
+            if tool_filter is not None and not tool_filter(t.public_metadata(), context):
+                continue
+            entry: dict[str, Any] = {
+                "name": t.name,
+                "description": t.description,
+                "inputSchema": copy.deepcopy(t.input_schema),
+            }
+            if t.server_streaming:
+                entry["_meta"] = {"streaming": True}
+            out.append(entry)
+        for extra_tool in self._mcp_config.extra_tools:
+            out.append(extra_tool.catalog_entry())
+        return out
+
+    def http_rules(self) -> tuple[HTTPTranscodingRule, ...]:
+        """Return compiled ``google.api.http`` transcoding rules for projected tools."""
+        from invariant.projections.http_transcoding import HTTPTranscoder
+
+        return HTTPTranscoder.from_server(self._fds, self._tools).rules
+
     # -- Public API: ASGI mounting --
 
-    def asgi_app(self):
-        """Return the ASGI application that serves all registered tools over HTTP.
+    def asgi_app(
+        self,
+        *,
+        routes: Sequence[ASGIRoute] = (),
+        mounts: Sequence[ASGIMount] = (),
+        middleware: Sequence[ASGIMiddleware] = (),
+        lifespan: LifespanFactory | None = None,
+        http_transcoding: bool = True,
+        preserve_proto_field_names: bool = False,
+        ignore_unknown_query_params: bool = False,
+        enable_mcp: bool = True,
+        context_factory: HTTPContextFactory | None = None,
+        error_handler: HTTPErrorHandler | None = None,
+        default_response_headers: Sequence[tuple[str, str]] = (),
+        rpc_prefixes: Sequence[str] = (),
+    ) -> ASGIApp:
+        """Return a pure-ASGI 3.0 application serving Connect, ``google.api.http`` REST, and MCP.
 
-        Mount on an existing ASGI server (uvicorn, hypercorn, FastAPI, Starlette,
-        etc.) instead of binding a separate port::
+        Mount directly on uvicorn/hypercorn or compose custom pure-ASGI routes,
+        sub-app mounts, lifespan hooks, and middleware with zero FastAPI/Starlette
+        dependency::
 
             app = server.asgi_app()
-            # or compose with another framework's router:
-            asgi_application.mount("/inv", app)
+            app = server.asgi_app(
+                routes=[ASGIRoute("/version", version_handler)],
+                mounts=[ASGIMount("/sub", sub_asgi_app)],
+                middleware=[security_headers_middleware],
+                lifespan=app_lifespan,
+            )
         """
         from invariant.projections.http import build_asgi_app
 
         self._freeze()
-        return build_asgi_app(self)
+        return build_asgi_app(
+            self,
+            routes=routes,
+            mounts=mounts,
+            middleware=middleware,
+            lifespan=lifespan,
+            http_transcoding=http_transcoding,
+            preserve_proto_field_names=preserve_proto_field_names,
+            ignore_unknown_query_params=ignore_unknown_query_params,
+            enable_mcp=enable_mcp,
+            context_factory=context_factory,
+            error_handler=error_handler,
+            default_response_headers=default_response_headers,
+            rpc_prefixes=rpc_prefixes,
+        )
 
     def grpc_server(
         self,

@@ -22,6 +22,14 @@ from invariant.errors import (
     invalid_argument_from_json_error,
 )
 from invariant.projection_context import ProjectionContext
+from invariant.projections.mcp_discovery import (
+    MCPInvokeRequest,
+    _LazyMetaTool,
+    handle_lazy_describe,
+    handle_lazy_search,
+    parse_lazy_invoke,
+    resolve_visible_tool,
+)
 
 if TYPE_CHECKING:
     from invariant.server import Server
@@ -157,7 +165,7 @@ def _build_request(tool, arguments: dict):
 async def mcp_dispatch(
     server: Server,
     msg: dict,
-    context: ProjectionContext | None = None,
+    context: Any = None,
     *,
     max_response_bytes: int | None = None,
     progress: Callable[[int], Awaitable[None]] | None = None,
@@ -185,25 +193,31 @@ async def mcp_dispatch(
 
     if method == "initialize":
         client_info = params.get("clientInfo")
+        requested_version = params.get("protocolVersion")
         if (
-            not isinstance(params.get("protocolVersion"), str)
+            not isinstance(requested_version, str)
             or not isinstance(params.get("capabilities"), dict)
             or not isinstance(client_info, dict)
             or not isinstance(client_info.get("name"), str)
             or not isinstance(client_info.get("version"), str)
         ):
             return _err(msg_id, -32602, "Invalid params")
-        return _ok(
-            msg_id,
-            {
-                "protocolVersion": _PROTOCOL_VERSION,
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": server.name, "version": server.version},
+        supported = server._mcp_config.supported_protocol_versions
+        negotiated = requested_version if requested_version in supported else supported[0]
+        result: dict[str, Any] = {
+            "protocolVersion": negotiated,
+            "capabilities": {"tools": {}},
+            "serverInfo": {
+                "name": server._mcp_server_name(),
+                "version": server._mcp_server_version(),
             },
-        )
+        }
+        if server._mcp_config.instructions:
+            result["instructions"] = server._mcp_config.instructions
+        return _ok(msg_id, result)
 
     if method == "tools/list":
-        return _ok(msg_id, {"tools": server.tool_catalog()})
+        return _ok(msg_id, {"tools": server.mcp_tool_catalog(context=context)})
 
     if method == "tools/call":
         if not isinstance(params.get("name"), str) or not isinstance(params.get("arguments", {}), dict):
@@ -272,69 +286,161 @@ def _parse_json(value: str | bytes) -> object:
     return json.loads(value, parse_constant=reject_constant)
 
 
+def _format_mcp_error(server: Server, exc: Exception, context: Any) -> InvariantError:
+    formatter = server._mcp_config.error_formatter
+    if formatter is not None:
+        return formatter(exc, context)
+    return as_invariant_error(exc)
+
+
 async def mcp_call_tool(
     server: Server,
     msg_id,
     params: dict,
     *,
-    context: ProjectionContext | None = None,
+    context: Any = None,
     max_response_bytes: int | None = None,
     progress: Callable[[int], Awaitable[None]] | None = None,
 ) -> dict:
-    """Execute a tools/call — unary or server-streaming."""
+    """Execute a tools/call — discovery meta-tool, extra MCP tool, unary RPC, or server-streaming RPC."""
     tool_name = params.get("name", "")
     arguments = params.get("arguments", {})
-
-    tool = server._tools.get(tool_name)
-    if tool is None:
-        return _err(msg_id, -32602, f"Unknown tool: {tool_name}")
 
     owns_context = context is None
     if context is None:
         context = ProjectionContext(peer="invariant:mcp")
 
-    if tool.server_streaming:
-        try:
-            return await _call_stream_tool(
-                server,
-                msg_id,
-                tool,
-                arguments,
-                context,
-                max_response_bytes=max_response_bytes,
-                progress=progress,
-            )
-        finally:
-            if owns_context:
-                context.finish(cancelled=context.cancelled())
+    try:
+        # 1. Extra custom MCP tools registered on the server.
+        extra_tool = server._mcp_extra_tool(tool_name)
+        if extra_tool is not None:
+            try:
+                outcome = await extra_tool.handler(arguments, context)
+                text = outcome if isinstance(outcome, str) else json.dumps(outcome, sort_keys=True)
+                return _ok(msg_id, {"content": [{"type": "text", "text": text}]})
+            except Exception as exc:
+                return _error_result(msg_id, _format_mcp_error(server, exc, context))
 
+        # 2. Progressive 3-tier lazy discovery meta-tools when LAZY mode is active.
+        lazy_config = server.lazy_mcp_config
+        if lazy_config is not None:
+            meta_op = lazy_config.match_meta_tool(tool_name)
+            if meta_op is _LazyMetaTool.SEARCH:
+                return handle_lazy_search(server, lazy_config, msg_id, arguments, context=context)
+            if meta_op is _LazyMetaTool.DESCRIBE:
+                return handle_lazy_describe(server, lazy_config, msg_id, arguments, context=context)
+            if meta_op is _LazyMetaTool.INVOKE:
+                try:
+                    target_name, target_args, extra_params = parse_lazy_invoke(lazy_config, arguments)
+                    target_tool = resolve_visible_tool(
+                        server,
+                        target_name,
+                        allow_short_method_names=lazy_config.allow_short_method_names,
+                        context=context,
+                    )
+                except Exception as exc:
+                    return _error_result(msg_id, _format_mcp_error(server, exc, context))
+                return await _invoke_rpc_tool(
+                    server,
+                    msg_id,
+                    target_tool,
+                    target_args,
+                    context,
+                    extra_params=extra_params,
+                    via_lazy_invoke=True,
+                    max_response_bytes=max_response_bytes,
+                    progress=progress,
+                )
+
+        # 3. Direct registered RPC tool call (honoring tool_filter).
+        tool = server._tools.get(tool_name)
+        tool_filter = server._mcp_config.tool_filter
+        if tool is None or (tool_filter is not None and not tool_filter(tool.public_metadata(), context)):
+            return _err(msg_id, -32602, f"Unknown tool: {tool_name}")
+
+        return await _invoke_rpc_tool(
+            server,
+            msg_id,
+            tool,
+            arguments,
+            context,
+            extra_params={},
+            via_lazy_invoke=False,
+            max_response_bytes=max_response_bytes,
+            progress=progress,
+        )
+    finally:
+        if owns_context and isinstance(context, ProjectionContext):
+            context.finish(cancelled=context.cancelled())
+
+
+async def _invoke_rpc_tool(
+    server: Server,
+    msg_id: Any,
+    tool: Any,
+    arguments: dict[str, Any],
+    context: Any,
+    *,
+    extra_params: dict[str, Any],
+    via_lazy_invoke: bool,
+    max_response_bytes: int | None,
+    progress: Callable[[int], Awaitable[None]] | None,
+) -> dict:
     try:
         request = _build_request(tool, arguments)
+        before_invoke = server._mcp_config.before_invoke
+        if before_invoke is not None:
+            short_circuit = await before_invoke(
+                MCPInvokeRequest(
+                    tool=tool.public_metadata(),
+                    request=request,
+                    arguments=arguments,
+                    extra_params=extra_params,
+                    context=context,
+                    via_lazy_invoke=via_lazy_invoke,
+                )
+            )
+            if short_circuit is not None:
+                return _ok(msg_id, {"content": [{"type": "text", "text": json.dumps(short_circuit, sort_keys=True)}]})
+    except Exception as exc:
+        return _error_result(msg_id, _format_mcp_error(server, exc, context))
+
+    if tool.server_streaming:
+        return await _call_stream_tool(
+            server,
+            msg_id,
+            tool,
+            request,
+            context,
+            max_response_bytes=max_response_bytes,
+            progress=progress,
+        )
+
+    try:
         # Don't swallow CancelledError — let it propagate. Stdio's task scheduler
         # cleans up cancelled requests without a response (per MCP spec); HTTP's
         # asyncio.timeout converts it to deadline_exceeded.
         response = await server._invoke(tool, request, context)
 
-        if response is not None:
-            result_dict = json_format.MessageToDict(response)
-            text = json.dumps(result_dict, indent=2)
+        result_dict = json_format.MessageToDict(response) if response is not None else {}
+        result_formatter = server._mcp_config.result_formatter
+        if result_formatter is not None:
+            result_dict = result_formatter(tool.public_metadata(), result_dict, context)
+            text = json.dumps(result_dict, sort_keys=True)
         else:
-            text = "{}"
+            text = json.dumps(result_dict, indent=2) if response is not None else "{}"
 
         return _ok(msg_id, {"content": [{"type": "text", "text": text}]})
-    except Exception as e:
-        return _error_result(msg_id, as_invariant_error(e))
-    finally:
-        if owns_context:
-            context.finish(cancelled=context.cancelled())
+    except Exception as exc:
+        return _error_result(msg_id, _format_mcp_error(server, exc, context))
 
 
 async def _call_stream_tool(
     server: Server,
     msg_id,
     tool,
-    arguments: dict,
-    context: ProjectionContext,
+    request: Any,
+    context: Any,
     *,
     max_response_bytes: int | None,
     progress: Callable[[int], Awaitable[None]] | None,
@@ -344,11 +450,6 @@ async def _call_stream_tool(
     whatever chunks were emitted first. CancelledError propagates so callers
     (stdio task scheduler, HTTP asyncio.timeout) can handle it correctly.
     """
-    try:
-        request = _build_request(tool, arguments)
-    except Exception as e:
-        return _error_result(msg_id, as_invariant_error(e))
-
     content: list[dict] = []
     encoded_response_bytes = len(json.dumps(_ok(msg_id, {"content": content})).encode())
     if max_response_bytes is not None and encoded_response_bytes > max_response_bytes:
@@ -376,7 +477,7 @@ async def _call_stream_tool(
     except Exception as e:
         if e is response_limit_error:
             raise
-        err = as_invariant_error(e)
+        err = _format_mcp_error(server, e, context)
         content.append({"type": "text", "text": err.message})
         return _ok(msg_id, {"content": content, "isError": True, "error": err.to_payload()})
     finally:

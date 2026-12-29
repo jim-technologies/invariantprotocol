@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from invariant.projections.mcp import _PROTOCOL_VERSION, _err
 
 if TYPE_CHECKING:
-    from invariant.projections.http import _HTTPHeaders
+    from invariant.http_types import HTTPHeaders
     from invariant.server import Server
 
 _VERSION = "2026-07-28"
@@ -28,7 +28,7 @@ def _meta(message: dict) -> dict:
     return meta if isinstance(meta, dict) else {}
 
 
-def is_modern_request(message: dict, headers: _HTTPHeaders) -> bool:
+def is_modern_request(message: dict, headers: HTTPHeaders) -> bool:
     return (
         _VERSION in headers.values_for(_VERSION_HEADER)
         or _VERSION_META in _meta(message)
@@ -37,7 +37,7 @@ def is_modern_request(message: dict, headers: _HTTPHeaders) -> bool:
     )
 
 
-def _single_header(headers: _HTTPHeaders, name: str) -> str | None:
+def _single_header(headers: HTTPHeaders, name: str) -> str | None:
     values = headers.values_for(name)
     if len(values) != 1:
         return None
@@ -47,7 +47,7 @@ def _single_header(headers: _HTTPHeaders, name: str) -> str | None:
     return value or None
 
 
-def _name_header(headers: _HTTPHeaders) -> str | None:
+def _name_header(headers: HTTPHeaders) -> str | None:
     value = _single_header(headers, _NAME_HEADER)
     if value and value.startswith(_BASE64_PREFIX) and value.endswith("?="):
         try:
@@ -58,7 +58,7 @@ def _name_header(headers: _HTTPHeaders) -> str | None:
     return value
 
 
-def modern_immediate_reply(message: dict, headers: _HTTPHeaders) -> tuple[int, dict] | None:
+def modern_immediate_reply(message: dict, headers: HTTPHeaders) -> tuple[int, dict] | None:
     """Validate routing metadata and identify responses that need no tool dispatch."""
     if "method" not in message or "id" not in message:
         return 400, _err(message.get("id"), -32600, "Expected an MCP request")
@@ -100,9 +100,11 @@ def modern_immediate_reply(message: dict, headers: _HTTPHeaders) -> tuple[int, d
 
 
 def modern_result_fields(server: Server, method: str) -> dict[str, object]:
+    server_name = server._mcp_server_name() if hasattr(server, "_mcp_server_name") else server.name
+    server_version = server._mcp_server_version() if hasattr(server, "_mcp_server_version") else server.version
     fields: dict[str, object] = {
         "resultType": "complete",
-        "_meta": {"io.modelcontextprotocol/serverInfo": {"name": server.name, "version": server.version}},
+        "_meta": {"io.modelcontextprotocol/serverInfo": {"name": server_name, "version": server_version}},
     }
     if method in {"server/discover", "tools/list"}:
         fields.update(ttlMs=0, cacheScope="private")
