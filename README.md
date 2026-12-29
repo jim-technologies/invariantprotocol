@@ -66,7 +66,7 @@ See the [changelog](CHANGELOG.md) for tagged availability.
   evolution, target schemas, and the optional PyArrow bridge for LanceDB.
 - [Change data capture](docs/cdc.md) defines full and delta records in a
   typed CloudEvents envelope.
-- [Documentation](docs/README.md) covers build tools, hosts, and SDK parity.
+- [Documentation](docs/README.md) covers build tools, hosts, and data schemas.
 
 ## Develop
 
@@ -76,7 +76,6 @@ flox activate -- make validate
 
 CI and releases run `make validate-full`. Use `make generate` after protobuf
 changes and `make audit` for dependency, Git-install, and integration checks.
-See the [contributor instructions](AGENTS.md) and
-[Makefile contract](docs/MAKEFILE-CONTRACT.md).
+See the [contributor instructions](AGENTS.md).
 
 [Apache-2.0](LICENSE)

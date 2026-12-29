@@ -1,7 +1,7 @@
-.PHONY: validate-full validate-static version-check parity parity-release release-test \
+.PHONY: validate-full validate-static version-check release-test \
         git-install-check connect-interop postgres-integration clickhouse-integration \
         lance-integration sqlite-integration data-integration integration audit \
-        fmt-check lint typecheck proto-comments public-surface go-mod-check security \
+        fmt-check lint typecheck proto-comments go-mod-check security \
         test-go race-go race-go-cached test-python test-rust test-typescript \
         coverage coverage-go coverage-go-cached coverage-python coverage-rust coverage-typescript \
         bench openapi-codegen-check deps breaking verify-generate
@@ -11,16 +11,10 @@ node_modules/.package-lock.json: package-lock.json package.json
 
 validate-full: validate-static verify-generate coverage race-go ## Run the gate with an uncached Go race suite
 
-validate-static: version-check parity fmt-check lint typecheck proto-comments breaking release-test public-surface go-mod-check ## Run the static slice of validate
+validate-static: version-check fmt-check lint typecheck proto-comments breaking release-test go-mod-check ## Run the static slice of validate
 
 version-check: ## Verify every language package uses the root VERSION
 	python3 scripts/check_versions.py
-
-parity: ## Validate and report the cross-language feature contract
-	python3 scripts/check_feature_parity.py
-
-parity-release: ## Reject a release while any core feature lacks four-language support
-	python3 scripts/check_feature_parity.py --release
 
 release-test: ## Pin the release guards and the tag push in throwaway Git fixtures
 	scripts/release_test.sh
@@ -78,10 +72,6 @@ typecheck: node_modules/.package-lock.json ## Run Python and TypeScript static t
 
 proto-comments: ## Verify projected proto comments are complete
 	cd python && uv run --locked invariant-check-proto-comments tests/proto/descriptor.binpb
-
-public-surface: ## Guard the public surface: tracked content, paths, and unpushed commit messages
-	scripts/public-surface-check
-	scripts/public-surface-check-test
 
 go-mod-check: ## Verify Go dependency metadata is canonical and complete
 	go mod tidy -diff

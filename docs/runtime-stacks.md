@@ -58,4 +58,4 @@ the boundary when comparing libraries. Review lockfile changes and run
 and secret checks, and `make integration` for interoperability checks
 against live test targets. `make connect-interop` uses Connect-ES as a
 black-box client against Go, Python, and Rust, with unary calls, streams,
-and error cases in both JSON and binary encoding. [Release parity](feature-parity.md)
+and error cases in both JSON and binary encoding.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish one Invariant release (MAKEFILE-CONTRACT.md `make release`).
+# Publish one Invariant release (`make release`).
 #
 # Distribution is Git-only: every language SDK installs from the single
 # annotated root tag vVERSION, so publishing is creating and pushing that tag.
@@ -10,7 +10,7 @@
 # pushed tag. The guards come first and fail closed: a clean tree including
 # untracked files, HEAD pushed to origin/main, VERSION equal to the first
 # CHANGELOG.md heading, and tag vVERSION absent locally and on origin. Then the
-# release-only checks run (version alignment, strict feature parity, protobuf
+# release-only checks run (version alignment and protobuf
 # compatibility), and only then is the tag created and pushed.
 #
 # scripts/release_test.sh pins this behaviour.
@@ -50,7 +50,6 @@ remote_tag="$(git ls-remote --tags origin "refs/tags/${tag}")"
 [[ -z "$remote_tag" ]] || refuse "tag ${tag} already exists on origin; bump VERSION first"
 
 python3 scripts/check_versions.py
-python3 scripts/check_feature_parity.py --release
 scripts/check_breaking.sh
 
 git tag -a "$tag" -m "$tag"

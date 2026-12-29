@@ -97,7 +97,7 @@ shutdown policy. Go and Rust also provide projection runners with
 configurable HTTP drain timeouts.
 
 Use the in-process invocation APIs when a caller needs shared validation
-or interceptors without a network hop. [Runtime API matrix](feature-parity.md#idiomatic-shape-mirror)
+or interceptors without a network hop.
 
 ## Call from the shell
 

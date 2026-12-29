@@ -3,9 +3,8 @@
 | Change | Read first |
 | --- | --- |
 | RPC dispatch, HTTP, MCP, or CLI | [Serving](docs/serving.md), [runtime stacks](docs/runtime-stacks.md) |
-| Portable SDK behavior | [Feature parity](conformance/feature-parity.json), [parity rules](docs/feature-parity.md) |
 | Data types, evolution, or rendering | [Data contracts](docs/data-schemas.md), [CDC](docs/cdc.md) |
-| Dependencies, validation, or release | [Flox manifest](.flox/env/manifest.toml), [Makefile contract](docs/MAKEFILE-CONTRACT.md) |
+| Dependencies, validation, or release | [Flox manifest](.flox/env/manifest.toml) |
 
 ## Contract and dispatch
 
@@ -71,7 +70,7 @@
 - Run `flox activate -- make validate`. CI and releases run
   `flox activate -- make validate-full`. Preserve the trusted test floors.
 - Rebuild generated artifacts with `make generate`. Prove portable behavior in
-  Go, Python, Rust, and TypeScript. Run `make parity-release` before tagging.
+  Go, Python, Rust, and TypeScript.
 - Run `make audit` for dependency, Git-install, and integration checks. Keep
   ecosystem locks current and the Go directive aligned with Flox.
 - Use one `VERSION` and one Git tag per release. A deliberate 0.x protobuf

@@ -31,11 +31,8 @@ fixture() {
   git -C "$repo" symbolic-ref HEAD refs/heads/main
   mkdir -p "$repo/scripts"
   cp "$here/release.sh" "$repo/scripts/"
-  local check
-  for check in check_versions check_feature_parity; do
-    printf 'import os, sys\nif os.environ.get("RELEASE_STUB_FAIL") == "%s":\n    sys.exit("stub %s failed")\n' \
-      "$check" "$check" >"$repo/scripts/$check.py"
-  done
+  printf 'import os, sys\nif os.environ.get("RELEASE_STUB_FAIL") == "check_versions":\n    sys.exit("stub check_versions failed")\n' \
+    >"$repo/scripts/check_versions.py"
   # shellcheck disable=SC2016 # the stub expands its own variable
   printf '#!/usr/bin/env bash\nif [[ "${RELEASE_STUB_FAIL:-}" == check_breaking ]]; then\n  echo "stub check_breaking failed" >&2\n  exit 1\nfi\n' \
     >"$repo/scripts/check_breaking.sh"
@@ -130,7 +127,7 @@ git -C "$repo" tag -d "$tag" >/dev/null
 check "a tag that exists only on origin refuses" 1 "already exists on origin" yes
 no_local_tag "a tag that exists only on origin refuses"
 
-for failing in check_versions check_feature_parity check_breaking; do
+for failing in check_versions check_breaking; do
   fixture
   check "a failing $failing refuses before tagging" 1 "stub $failing failed" no RELEASE_STUB_FAIL="$failing"
   no_local_tag "a failing $failing refuses before tagging"

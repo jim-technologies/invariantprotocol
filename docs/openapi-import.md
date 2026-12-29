@@ -88,7 +88,7 @@ scalar and message fields use explicit protobuf presence, Protovalidate
 presence, and `google.api.field_behavior = REQUIRED`. These annotations are
 portable in the generated contract. Invariant's validation interceptors enforce
 request messages where the runtime supports Protovalidate. The application
-owns response validation. [Runtime availability](feature-parity.md#capability-classes)
+owns response validation.
 
 Some apparently similar mappings are intentionally rejected:
 
