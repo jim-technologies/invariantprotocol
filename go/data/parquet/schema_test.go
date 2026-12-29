@@ -125,9 +125,20 @@ func TestSemanticRefinementSchema(t *testing.T) {
 	require.Equal(t, 24, fixedNode.TypeLength())
 	require.True(t, fixedNode.LogicalType().IsNone())
 
-	for _, path := range []string{"amount", "record_id"} {
+	dateNode := mapped.Root().Field(mapped.Root().FieldIndexByName("effective_date")).(*parquetschema.PrimitiveNode)
+	require.Equal(t, parquetlib.Types.Int32, dateNode.PhysicalType())
+	_, ok = dateNode.LogicalType().(parquetschema.DateLogicalType)
+	require.True(t, ok)
+
+	googleDateNode := mapped.Root().Field(mapped.Root().FieldIndexByName("google_date")).(*parquetschema.PrimitiveNode)
+	require.Equal(t, parquetlib.Types.Int32, googleDateNode.PhysicalType())
+	_, ok = googleDateNode.LogicalType().(parquetschema.DateLogicalType)
+	require.True(t, ok)
+
+	for _, path := range []string{"amount", "record_id", "effective_date"} {
 		require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED, diagnostic(t, diagnostics, path).GetCompatibility())
 	}
+	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED, diagnostic(t, diagnostics, "google_date").GetCompatibility())
 	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_LOSSLESS, diagnostic(t, diagnostics, "digest").GetCompatibility())
 }
 
@@ -161,6 +172,23 @@ func semanticDataset() *datav1.DatasetSchema {
 				Type: &datav1.DataType{Kind: &datav1.DataType_FixedBytes{FixedBytes: &datav1.FixedBytesType{
 					ByteLength: 24,
 				}}},
+			},
+			{
+				Name:     "effective_date",
+				StableId: 4,
+				Presence: datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable: true,
+				Type:     &datav1.DataType{Kind: &datav1.DataType_Date{Date: &datav1.DateType{}}},
+			},
+			{
+				Name:     "google_date",
+				StableId: 5,
+				Presence: datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable: true,
+				Type: &datav1.DataType{
+					ProtobufType: "google.type.Date",
+					Kind:         &datav1.DataType_Date{Date: &datav1.DateType{}},
+				},
 			},
 		},
 	}

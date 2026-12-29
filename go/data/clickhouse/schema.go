@@ -754,6 +754,20 @@ func mapType(dataType *datav1.DataType, path string) (mappedType, error) {
 			),
 		}, nil
 
+	case *datav1.DataType_Date:
+		if kind.Date == nil {
+			return mappedType{}, errors.New("invalid date logical type")
+		}
+		message := "ClickHouse Date32 preserves calendar date semantics but only covers 1900-01-01 through 2299-12-31, narrower than ISO 8601 dates"
+		if dataType.GetProtobufType() == "google.type.Date" {
+			message = "ClickHouse Date32 preserves calendar date semantics for 1900-01-01 through 2299-12-31, narrower than google.type.Date, and cannot represent partial dates with zero year, month, or day"
+		}
+		return mappedType{
+			sqlType:       "Date32",
+			compatibility: datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED,
+			message:       message,
+		}, nil
+
 	default:
 		return mappedType{}, errors.New("unspecified logical type")
 	}

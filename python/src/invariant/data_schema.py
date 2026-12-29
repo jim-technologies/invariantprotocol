@@ -5,8 +5,8 @@ from invariant.gen.invariant.data.v1.schema_pb2 import (
     SchemaBundle,
 )
 
-SCHEMA_IR_VERSION = 4
-SCHEMA_MAPPING_VERSION = 3
+SCHEMA_IR_VERSION = 5
+SCHEMA_MAPPING_VERSION = 4
 
 
 def parse_schema_bundle(data: bytes | bytearray | memoryview) -> SchemaBundle:
@@ -17,14 +17,14 @@ def parse_schema_bundle(data: bytes | bytearray | memoryview) -> SchemaBundle:
 
 
 def migrate_schema_bundle(bundle: SchemaBundle) -> SchemaBundle:
-    """Upgrade the one supported historical SchemaBundle version in memory."""
+    """Upgrade supported historical SchemaBundle versions in memory."""
     if (bundle.ir_version, bundle.mapping_version) == (SCHEMA_IR_VERSION, SCHEMA_MAPPING_VERSION):
         return bundle
-    if (bundle.ir_version, bundle.mapping_version) != (3, 2):
+    if (bundle.ir_version, bundle.mapping_version) not in {(3, 2), (4, 3)}:
         raise ValueError(
             "unsupported SchemaBundle version pair "
             f"ir_version={bundle.ir_version} mapping_version={bundle.mapping_version}; "
-            f"expected 3/2 or {SCHEMA_IR_VERSION}/{SCHEMA_MAPPING_VERSION}"
+            f"expected 3/2, 4/3, or {SCHEMA_IR_VERSION}/{SCHEMA_MAPPING_VERSION}"
         )
 
     known = SchemaBundle()
@@ -33,18 +33,26 @@ def migrate_schema_bundle(bundle: SchemaBundle) -> SchemaBundle:
     if known.SerializeToString(deterministic=True) != bundle.SerializeToString(deterministic=True):
         raise ValueError("migrate SchemaBundle: legacy artifact contains fields unknown to this migrator")
 
+    legacy_mapping = bundle.mapping_version
+
     def validate_fields(fields, path: str) -> None:
         for field in fields:
             field_path = f"{path}.{field.name}" if path else field.name
             kind = field.type.WhichOneof("kind") if field.HasField("type") else None
+            if kind == "date":
+                raise ValueError(
+                    f"SchemaBundle mapping_version {legacy_mapping} field "
+                    f"{field_path!r} contains logical date type, "
+                    f"which was introduced in mapping_version {SCHEMA_MAPPING_VERSION}"
+                )
             if kind == "struct":
                 validate_fields(field.type.struct.fields, field_path)
             elif kind == "list":
-                if field.type.list.fixed_length:
+                if legacy_mapping < 3 and field.type.list.fixed_length:
                     raise ValueError(
-                        "SchemaBundle mapping_version 2 field "
+                        f"SchemaBundle mapping_version {legacy_mapping} field "
                         f"{field_path!r} contains fixed_length {field.type.list.fixed_length}, "
-                        f"which was introduced in mapping_version {SCHEMA_MAPPING_VERSION}"
+                        "which was introduced in mapping_version 3"
                     )
                 validate_fields([field.type.list.element], f"{field_path}[]")
             elif kind == "map":

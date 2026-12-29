@@ -209,10 +209,15 @@ func TestSemanticRefinementSchema(t *testing.T) {
 	fixed, ok := icebergField(t, schema, "digest").Type.(iceberglib.FixedType)
 	require.True(t, ok)
 	require.Equal(t, 24, fixed.Len())
+	_, ok = icebergField(t, schema, "effective_date").Type.(iceberglib.DateType)
+	require.True(t, ok)
+	_, ok = icebergField(t, schema, "google_date").Type.(iceberglib.DateType)
+	require.True(t, ok)
 
-	for _, path := range []string{"amount", "record_id"} {
+	for _, path := range []string{"amount", "record_id", "effective_date"} {
 		require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED, diagnostic(t, diagnostics, path).GetCompatibility())
 	}
+	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED, diagnostic(t, diagnostics, "google_date").GetCompatibility())
 	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_LOSSLESS, diagnostic(t, diagnostics, "digest").GetCompatibility())
 
 	encoded, err := invarianticeberg.JSON(schema)
@@ -220,6 +225,19 @@ func TestSemanticRefinementSchema(t *testing.T) {
 	require.Contains(t, string(encoded), `"type":"decimal(18, 4)"`)
 	require.Contains(t, string(encoded), `"type":"uuid"`)
 	require.Contains(t, string(encoded), `"type":"fixed[24]"`)
+	require.Contains(t, string(encoded), `"type":"date"`)
+
+	withDoc, err := invarianticeberg.JSONWithDescription(schema, "Semantic dataset docs.")
+	require.NoError(t, err)
+	require.Contains(t, string(withDoc), `"doc":"Semantic dataset docs."`)
+	require.Contains(t, string(withDoc), `"doc":"Calendar settlement date."`)
+	var decoded iceberglib.Schema
+	require.NoError(t, json.Unmarshal(withDoc, &decoded))
+	require.True(t, schema.Equals(&decoded))
+
+	withoutDoc, err := invarianticeberg.JSONWithDescription(schema, "")
+	require.NoError(t, err)
+	require.Equal(t, string(encoded), string(withoutDoc))
 
 	malformed := proto.Clone(dataset).(*datav1.DatasetSchema)
 	amount := datasetField(t, malformed, "amount")
@@ -227,6 +245,73 @@ func TestSemanticRefinementSchema(t *testing.T) {
 	amount.Nullable = false
 	_, _, err = invarianticeberg.Schema(malformed)
 	require.ErrorContains(t, err, "refined logical type without a valid implicit value")
+
+	malformedDate := proto.Clone(dataset).(*datav1.DatasetSchema)
+	effectiveDate := datasetField(t, malformedDate, "effective_date")
+	effectiveDate.Presence = datav1.Presence_PRESENCE_IMPLICIT
+	effectiveDate.Nullable = false
+	_, _, err = invarianticeberg.Schema(malformedDate)
+	require.ErrorContains(t, err, "refined logical type without a valid implicit value")
+}
+
+func TestFormatVersionV2OmitsDefaultsAndUsesMicrosecondTimestamps(t *testing.T) {
+	dataset, err := data.CompileMessage((&greetpb.CanonicalRecord{}).ProtoReflect().Descriptor(), nil)
+	require.NoError(t, err)
+	dataset.Description = "Canonical dataset description."
+	datasetField(t, dataset, "created_at").Description = "Event creation instant."
+	datasetField(t, dataset, "int32_value").Description = "Signed 32-bit counter."
+
+	v3Schema, _, err := invarianticeberg.SchemaWithOptions(dataset, invarianticeberg.Options{
+		FormatVersion: invarianticeberg.FormatV3,
+	})
+	require.NoError(t, err)
+	v2Schema, v2Diagnostics, err := invarianticeberg.SchemaWithOptions(dataset, invarianticeberg.Options{
+		FormatVersion: invarianticeberg.FormatV2,
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, v3Schema.NumFields(), v2Schema.NumFields())
+	for index := range v3Schema.NumFields() {
+		v3Field := v3Schema.Field(index)
+		v2Field := v2Schema.Field(index)
+		require.Equal(t, v3Field.ID, v2Field.ID, v3Field.Name)
+		require.Equal(t, v3Field.Name, v2Field.Name)
+		require.Equal(t, v3Field.Required, v2Field.Required, v3Field.Name)
+		require.Equal(t, v3Field.Doc, v2Field.Doc, v3Field.Name)
+		require.Nil(t, v2Field.InitialDefault, v2Field.Name)
+		require.Nil(t, v2Field.WriteDefault, v2Field.Name)
+	}
+
+	nestedV2 := icebergField(t, v2Schema, "nested").Type.(*iceberglib.StructType)
+	for _, child := range nestedV2.FieldList {
+		require.Nil(t, child.InitialDefault, child.Name)
+		require.Nil(t, child.WriteDefault, child.Name)
+	}
+
+	_, ok := icebergField(t, v2Schema, "created_at").Type.(iceberglib.TimestampTzType)
+	require.True(t, ok, "Iceberg v2 must render Timestamp as timestamptz (microseconds)")
+	tsDiag := diagnostic(t, v2Diagnostics, "created_at")
+	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_PRECISION_REDUCED, tsDiag.GetCompatibility())
+	require.Contains(t, tsDiag.GetMessage(), "reduces nanoseconds to microseconds")
+
+	v2JSON, err := invarianticeberg.JSONWithDescription(v2Schema, dataset.GetDescription())
+	require.NoError(t, err)
+	require.Contains(t, string(v2JSON), `"type":"timestamptz"`)
+	require.NotContains(t, string(v2JSON), `"timestamptz_ns"`)
+	require.NotContains(t, string(v2JSON), `"initial-default"`)
+	require.NotContains(t, string(v2JSON), `"write-default"`)
+	require.Contains(t, string(v2JSON), `"doc":"Canonical dataset description."`)
+	require.Contains(t, string(v2JSON), `"doc":"Event creation instant."`)
+	require.Contains(t, string(v2JSON), `"doc":"Signed 32-bit counter."`)
+
+	var decoded iceberglib.Schema
+	require.NoError(t, json.Unmarshal(v2JSON, &decoded))
+	require.True(t, v2Schema.Equals(&decoded))
+
+	_, _, err = invarianticeberg.SchemaWithOptions(dataset, invarianticeberg.Options{
+		FormatVersion: 1,
+	})
+	require.ErrorContains(t, err, "unsupported format version 1; expected 2 or 3")
 }
 
 func semanticDataset() *datav1.DatasetSchema {
@@ -259,6 +344,24 @@ func semanticDataset() *datav1.DatasetSchema {
 				Type: &datav1.DataType{Kind: &datav1.DataType_FixedBytes{FixedBytes: &datav1.FixedBytesType{
 					ByteLength: 24,
 				}}},
+			},
+			{
+				Name:        "effective_date",
+				StableId:    4,
+				Presence:    datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable:    true,
+				Description: "Calendar settlement date.",
+				Type:        &datav1.DataType{Kind: &datav1.DataType_Date{Date: &datav1.DateType{}}},
+			},
+			{
+				Name:     "google_date",
+				StableId: 5,
+				Presence: datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable: true,
+				Type: &datav1.DataType{
+					ProtobufType: "google.type.Date",
+					Kind:         &datav1.DataType_Date{Date: &datav1.DateType{}},
+				},
 			},
 		},
 	}

@@ -15,11 +15,45 @@ import (
 // Iceberg reserves the highest 200 signed 32-bit IDs.
 const maxFieldID = math.MaxInt32 - 200
 
-// Schema maps a canonical dataset to an Iceberg schema. Timestamp nanoseconds
-// and non-null protobuf defaults require callers to create a format-v3 table.
+// FormatVersion selects the target Apache Iceberg table format specification.
+type FormatVersion int
+
+const (
+	// FormatV2 targets Apache Iceberg format version 2: microsecond UTC
+	// timestamps (timestamptz) and no format-v3 column defaults.
+	FormatV2 FormatVersion = 2
+
+	// FormatV3 targets Apache Iceberg format version 3: nanosecond UTC
+	// timestamps (timestamptz_ns) and initial-default/write-default
+	// properties for implicit protobuf defaults.
+	FormatV3 FormatVersion = 3
+)
+
+// Options configures Apache Iceberg schema projection.
+// The zero value defaults to FormatV3.
+type Options struct {
+	FormatVersion FormatVersion
+}
+
+// Schema maps a canonical dataset to an Iceberg format-v3 schema. Timestamp
+// nanoseconds and non-null protobuf defaults require callers to create a
+// format-v3 table. Use SchemaWithOptions with FormatV2 for Iceberg v2 tables.
 func Schema(dataset *datav1.DatasetSchema) (*iceberglib.Schema, []*datav1.MappingDiagnostic, error) {
+	return SchemaWithOptions(dataset, Options{FormatVersion: FormatV3})
+}
+
+// SchemaWithOptions maps a canonical dataset to an Iceberg schema for the
+// selected Iceberg format version (2 or 3).
+func SchemaWithOptions(
+	dataset *datav1.DatasetSchema,
+	opts Options,
+) (*iceberglib.Schema, []*datav1.MappingDiagnostic, error) {
 	if dataset == nil {
 		return nil, nil, errors.New("iceberg: nil dataset schema")
+	}
+	formatVersion, err := resolveFormatVersion(opts.FormatVersion)
+	if err != nil {
+		return nil, nil, err
 	}
 	if err := validateFieldIDs(dataset); err != nil {
 		return nil, nil, err
@@ -28,7 +62,7 @@ func Schema(dataset *datav1.DatasetSchema) (*iceberglib.Schema, []*datav1.Mappin
 	fields := make([]iceberglib.NestedField, 0, len(dataset.GetFields()))
 	diagnostics := make([]*datav1.MappingDiagnostic, 0, len(dataset.GetFields()))
 	for _, field := range dataset.GetFields() {
-		mapped, fieldDiagnostics, err := mapField(field, field.GetName())
+		mapped, fieldDiagnostics, err := mapField(field, field.GetName(), formatVersion)
 		if err != nil {
 			return nil, diagnostics, err
 		}
@@ -36,6 +70,17 @@ func Schema(dataset *datav1.DatasetSchema) (*iceberglib.Schema, []*datav1.Mappin
 		diagnostics = append(diagnostics, fieldDiagnostics...)
 	}
 	return iceberglib.NewSchema(0, fields...), diagnostics, nil
+}
+
+func resolveFormatVersion(version FormatVersion) (FormatVersion, error) {
+	switch version {
+	case 0, FormatV3:
+		return FormatV3, nil
+	case FormatV2:
+		return FormatV2, nil
+	default:
+		return 0, fmt.Errorf("iceberg: unsupported format version %d; expected 2 or 3", version)
+	}
 }
 
 // JSON returns Iceberg's canonical JSON representation for a schema.
@@ -50,12 +95,49 @@ func JSON(schema *iceberglib.Schema) ([]byte, error) {
 	return encoded, nil
 }
 
-func mapField(field *datav1.Field, path string) (iceberglib.NestedField, []*datav1.MappingDiagnostic, error) {
+// JSONWithDescription returns Iceberg's canonical JSON representation for a
+// schema, attaching a non-empty dataset description as top-level "doc"
+// metadata. When description is empty, the output is identical to JSON(schema).
+func JSONWithDescription(schema *iceberglib.Schema, description string) ([]byte, error) {
+	if schema == nil {
+		return nil, errors.New("iceberg: nil schema")
+	}
+	if description == "" {
+		return JSON(schema)
+	}
+	ids := schema.IdentifierFieldIDs
+	if ids == nil {
+		ids = []int{}
+	}
+	fields := schema.Fields()
+	if fields == nil {
+		fields = []iceberglib.NestedField{}
+	}
+	encoded, err := json.Marshal(struct {
+		Type               string                   `json:"type"`
+		Doc                string                   `json:"doc,omitempty"`
+		Fields             []iceberglib.NestedField `json:"fields"`
+		ID                 int                      `json:"schema-id"`
+		IdentifierFieldIDs []int                    `json:"identifier-field-ids"`
+	}{
+		Type:               "struct",
+		Doc:                description,
+		Fields:             fields,
+		ID:                 schema.ID,
+		IdentifierFieldIDs: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("iceberg: encode schema JSON: %w", err)
+	}
+	return encoded, nil
+}
+
+func mapField(field *datav1.Field, path string, formatVersion FormatVersion) (iceberglib.NestedField, []*datav1.MappingDiagnostic, error) {
 	if field == nil || field.GetType() == nil {
 		return iceberglib.NestedField{}, nil, fmt.Errorf("iceberg: field %q has no logical type", path)
 	}
 
-	mappedType, children, compatibility, message, err := mapType(field.GetType(), path)
+	mappedType, children, compatibility, message, err := mapType(field.GetType(), path, formatVersion)
 	if err != nil {
 		return iceberglib.NestedField{}, children, err
 	}
@@ -71,7 +153,7 @@ func mapField(field *datav1.Field, path string) (iceberglib.NestedField, []*data
 		}
 	}
 
-	initialDefault, writeDefault, err := fieldDefaults(field, path)
+	initialDefault, writeDefault, err := fieldDefaults(field, path, formatVersion)
 	if err != nil {
 		return iceberglib.NestedField{}, children, err
 	}
@@ -93,10 +175,21 @@ func mapField(field *datav1.Field, path string) (iceberglib.NestedField, []*data
 	}, append([]*datav1.MappingDiagnostic{diagnostic}, children...), nil
 }
 
-// fieldDefaults returns Iceberg's format-v3 defaults only where protobuf has a
-// canonical value for an absent field. Defaults attach to struct fields, not
-// to synthetic list elements or map key/value fields.
-func fieldDefaults(field *datav1.Field, path string) (any, any, error) {
+// fieldDefaults returns Iceberg's format-v3 defaults where protobuf has a
+// canonical value for an absent field, while omitting defaults for format v2.
+// Presence invariants are still validated for both format versions.
+func fieldDefaults(field *datav1.Field, path string, formatVersion FormatVersion) (any, any, error) {
+	initialDefault, writeDefault, err := v3FieldDefaults(field, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if formatVersion == FormatV2 {
+		return nil, nil, nil
+	}
+	return initialDefault, writeDefault, nil
+}
+
+func v3FieldDefaults(field *datav1.Field, path string) (any, any, error) {
 	switch field.GetPresence() {
 	case datav1.Presence_PRESENCE_IMPLICIT:
 		if field.GetNullable() {
@@ -181,14 +274,14 @@ func implicitDefault(dataType *datav1.DataType, path string) (any, error) {
 			return nil, fmt.Errorf("iceberg: implicit protobuf enum field %q has no declared values", path)
 		}
 		return float64(kind.Enum.GetValues()[0].GetNumber()), nil
-	case *datav1.DataType_Decimal, *datav1.DataType_Uuid, *datav1.DataType_FixedBytes:
+	case *datav1.DataType_Decimal, *datav1.DataType_Uuid, *datav1.DataType_FixedBytes, *datav1.DataType_Date:
 		return nil, fmt.Errorf("iceberg: implicit protobuf field %q has a refined logical type without a valid implicit value; use explicit presence", path)
 	default:
 		return nil, fmt.Errorf("iceberg: implicit protobuf field %q is not a scalar or enum", path)
 	}
 }
 
-func mapType(dataType *datav1.DataType, path string) (iceberglib.Type, []*datav1.MappingDiagnostic, datav1.MappingCompatibility, string, error) {
+func mapType(dataType *datav1.DataType, path string, formatVersion FormatVersion) (iceberglib.Type, []*datav1.MappingDiagnostic, datav1.MappingCompatibility, string, error) {
 	switch kind := dataType.GetKind().(type) {
 	case *datav1.DataType_Primitive:
 		mapped, compatibility, message, err := mapPrimitive(kind.Primitive.GetKind())
@@ -209,7 +302,7 @@ func mapType(dataType *datav1.DataType, path string) (iceberglib.Type, []*datav1
 		fields := make([]iceberglib.NestedField, 0, len(kind.Struct.GetFields()))
 		var diagnostics []*datav1.MappingDiagnostic
 		for _, child := range kind.Struct.GetFields() {
-			mapped, childDiagnostics, err := mapField(child, joinPath(path, child.GetName()))
+			mapped, childDiagnostics, err := mapField(child, joinPath(path, child.GetName()), formatVersion)
 			if err != nil {
 				return nil, diagnostics, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", err
 			}
@@ -221,7 +314,7 @@ func mapType(dataType *datav1.DataType, path string) (iceberglib.Type, []*datav1
 			"protobuf message maps to an Iceberg struct", nil
 	case *datav1.DataType_List:
 		element := kind.List.GetElement()
-		mapped, diagnostics, err := mapField(element, path+"[]")
+		mapped, diagnostics, err := mapField(element, path+"[]", formatVersion)
 		if err != nil {
 			return nil, diagnostics, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", err
 		}
@@ -240,11 +333,11 @@ func mapType(dataType *datav1.DataType, path string) (iceberglib.Type, []*datav1
 			ElementRequired: mapped.Required,
 		}, diagnostics, compatibility, message, nil
 	case *datav1.DataType_Map:
-		key, keyDiagnostics, err := mapField(kind.Map.GetKey(), path+".key")
+		key, keyDiagnostics, err := mapField(kind.Map.GetKey(), path+".key", formatVersion)
 		if err != nil {
 			return nil, keyDiagnostics, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", err
 		}
-		value, valueDiagnostics, err := mapField(kind.Map.GetValue(), path+".value")
+		value, valueDiagnostics, err := mapField(kind.Map.GetValue(), path+".value", formatVersion)
 		if err != nil {
 			return nil, append(keyDiagnostics, valueDiagnostics...), datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", err
 		}
@@ -260,6 +353,11 @@ func mapType(dataType *datav1.DataType, path string) (iceberglib.Type, []*datav1
 	case *datav1.DataType_Timestamp:
 		if kind.Timestamp.GetUnit() != datav1.TimeUnit_TIME_UNIT_NANOSECOND || kind.Timestamp.GetTimezone() != "UTC" {
 			return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("iceberg: field %q has unsupported timestamp unit or timezone", path)
+		}
+		if formatVersion == FormatV2 {
+			return iceberglib.PrimitiveTypes.TimestampTz, nil,
+				datav1.MappingCompatibility_MAPPING_COMPATIBILITY_PRECISION_REDUCED,
+				"Iceberg v2 timestamptz preserves UTC instants across the protobuf Timestamp range but reduces nanoseconds to microseconds; use format version 3 for timestamptz_ns", nil
 		}
 		return iceberglib.PrimitiveTypes.TimestampTzNs, nil,
 			datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED,
@@ -309,6 +407,18 @@ func mapType(dataType *datav1.DataType, path string) (iceberglib.Type, []*datav1
 		return fieldType, nil,
 			datav1.MappingCompatibility_MAPPING_COMPATIBILITY_LOSSLESS,
 			fmt.Sprintf("exact-width protobuf bytes map losslessly to Iceberg fixed[%d]", width), nil
+	case *datav1.DataType_Date:
+		if kind.Date == nil {
+			return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("iceberg: field %q has an invalid date logical type", path)
+		}
+		if dataType.GetProtobufType() == "google.type.Date" {
+			return iceberglib.PrimitiveTypes.Date, nil,
+				datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED,
+				"google.type.Date is decoded into Iceberg date; partial dates with zero year, month, or day are not representable", nil
+		}
+		return iceberglib.PrimitiveTypes.Date, nil,
+			datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED,
+			"canonical ISO 8601 date text is decoded into Iceberg date", nil
 	default:
 		return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("iceberg: field %q has an unspecified logical type", path)
 	}

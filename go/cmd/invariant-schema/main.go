@@ -62,8 +62,9 @@ func writeUsage(w io.Writer) {
 	fmt.Fprintln(w, "    Without --message, messages marked (invariant.data.v1.dataset) are compiled.")
 	fmt.Fprintln(w, "  invariant-schema migrate --bundle FILE --output FILE")
 	fmt.Fprintln(w, "    Upgrade the supported historical SchemaBundle while retaining identities and tombstones.")
-	fmt.Fprintln(w, "  invariant-schema arrow|parquet|iceberg|clickhouse|clickhouse-iceberg|postgres|sqlite --bundle FILE [--message FULL_NAME] [--output FILE|-]")
+	fmt.Fprintln(w, "  invariant-schema arrow|parquet|iceberg|clickhouse|clickhouse-iceberg|postgres|sqlite --bundle FILE [--message FULL_NAME] [--iceberg-format-version 2|3] [--output FILE|-]")
 	fmt.Fprintln(w, "    PostgreSQL and SQLite render every dataset when --message is omitted; other targets require one dataset.")
+	fmt.Fprintln(w, "    Iceberg and clickhouse-iceberg default to --iceberg-format-version=3; pass 2 for Iceberg v2 (timestamptz microseconds, no v3 column defaults).")
 	fmt.Fprintln(w, "    Arrow emits schema-only IPC; Lance/LanceDB consume that schema and Python arrow_table()/arrow_record_batch_reader() through their SDK.")
 }
 
@@ -188,9 +189,13 @@ func runRender(target string, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet(target, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	var bundlePath, messageName, outputPath string
+	icebergFormatVersion := int(iceberg.FormatV3)
 	flags.StringVar(&bundlePath, "bundle", "", "SchemaBundle input")
 	flags.StringVar(&messageName, "message", "", "fully-qualified source message name")
 	flags.StringVar(&outputPath, "output", "-", "artifact output file, or - for stdout")
+	if target == "iceberg" || target == "clickhouse-iceberg" {
+		flags.IntVar(&icebergFormatVersion, "iceberg-format-version", int(iceberg.FormatV3), "Apache Iceberg format version (2 or 3)")
+	}
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -209,6 +214,9 @@ func runRender(target string, args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("%s: %w", target, err)
 	}
 
+	opts := renderOptions{
+		iceberg: iceberg.Options{FormatVersion: iceberg.FormatVersion(icebergFormatVersion)},
+	}
 	var artifact []byte
 	if (target == "postgres" || target == "sqlite") && messageName == "" {
 		artifact, err = renderSQLBundle(target, bundle, stderr)
@@ -221,7 +229,7 @@ func runRender(target string, args []string, stdout, stderr io.Writer) error {
 			return fmt.Errorf("%s: %w", target, err)
 		}
 		var diagnostics []*datav1.MappingDiagnostic
-		artifact, diagnostics, err = render(target, dataset)
+		artifact, diagnostics, err = render(target, dataset, opts)
 		writeDiagnostics(stderr, target, diagnostics)
 		if err != nil {
 			return err
@@ -266,7 +274,7 @@ func renderSQLBundle(target string, bundle *datav1.SchemaBundle, stderr io.Write
 			}
 			seen[name] = true
 		}
-		artifact, diagnostics, err := render(target, dataset)
+		artifact, diagnostics, err := render(target, dataset, renderOptions{})
 		writeDiagnostics(stderr, target, diagnostics)
 		if err != nil {
 			return nil, err
@@ -318,7 +326,11 @@ func selectDataset(bundle *datav1.SchemaBundle, messageName string) (*datav1.Dat
 	return selected, nil
 }
 
-func render(target string, dataset *datav1.DatasetSchema) ([]byte, []*datav1.MappingDiagnostic, error) {
+type renderOptions struct {
+	iceberg iceberg.Options
+}
+
+func render(target string, dataset *datav1.DatasetSchema, opts renderOptions) ([]byte, []*datav1.MappingDiagnostic, error) {
 	switch target {
 	case "arrow":
 		schema, diagnostics, err := invariantarrow.Schema(dataset)
@@ -337,11 +349,11 @@ func render(target string, dataset *datav1.DatasetSchema) ([]byte, []*datav1.Map
 		}
 		return withFinalNewline([]byte(schema.String())), diagnostics, nil
 	case "iceberg":
-		schema, diagnostics, err := iceberg.Schema(dataset)
+		schema, diagnostics, err := iceberg.SchemaWithOptions(dataset, opts.iceberg)
 		if err != nil {
 			return nil, diagnostics, fmt.Errorf("iceberg: render message %q: %w", dataset.GetSourceMessage(), err)
 		}
-		encoded, err := iceberg.JSON(schema)
+		encoded, err := iceberg.JSONWithDescription(schema, dataset.GetDescription())
 		if err != nil {
 			return nil, diagnostics, fmt.Errorf("iceberg: encode message %q: %w", dataset.GetSourceMessage(), err)
 		}
@@ -354,7 +366,7 @@ func render(target string, dataset *datav1.DatasetSchema) ([]byte, []*datav1.Map
 		fragment := "(\n" + schema.ColumnDeclarations() + "\n)"
 		return withFinalNewline([]byte(fragment)), diagnostics, nil
 	case "clickhouse-iceberg":
-		projection, diagnostics, err := clickhouse.ProjectToIceberg(dataset)
+		projection, diagnostics, err := clickhouse.ProjectToIcebergWithOptions(dataset, opts.iceberg)
 		if err != nil {
 			return nil, diagnostics, fmt.Errorf("clickhouse-iceberg: project message %q: %w", dataset.GetSourceMessage(), err)
 		}

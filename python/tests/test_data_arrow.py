@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import datetime
 import json
 import subprocess
 import sys
+import types
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
@@ -14,7 +16,14 @@ import pyarrow.parquet as pq
 import pytest
 from google.protobuf import any_pb2, descriptor_pb2, descriptor_pool, message_factory, struct_pb2, wrappers_pb2
 
-from invariant import arrow_record_batch_reader, arrow_schema, arrow_table, find_dataset, parse_schema_bundle
+from invariant import (
+    arrow_record_batch_reader,
+    arrow_schema,
+    arrow_table,
+    find_dataset,
+    parse_schema_bundle,
+    polars_schema,
+)
 from invariant.gen.invariant.data.v1 import annotations_pb2, schema_pb2
 
 GOLDEN_BUNDLE = Path(__file__).resolve().parents[2] / "testdata" / "data.schema.binpb"
@@ -24,7 +33,11 @@ FIXED_LIST_DESCRIPTOR = Path(__file__).resolve().parents[2] / "testdata" / "sche
 
 def test_core_import_does_not_import_optional_pyarrow() -> None:
     result = subprocess.run(
-        [sys.executable, "-c", "import invariant, sys; assert 'pyarrow' not in sys.modules"],
+        [
+            sys.executable,
+            "-c",
+            "import invariant, sys; assert 'pyarrow' not in sys.modules and 'polars' not in sys.modules",
+        ],
         check=False,
         capture_output=True,
         text=True,
@@ -1502,3 +1515,230 @@ def _metadata(owner: pa.Schema | pa.Field, key: str) -> str:
     metadata = owner.metadata
     assert metadata is not None
     return metadata[key.encode()].decode()
+
+
+def test_logical_date_string_and_google_type_date_round_trip(tmp_path: Path) -> None:
+    date_file = descriptor_pb2.FileDescriptorProto(
+        name="google/type/date.proto",
+        package="google.type",
+        syntax="proto3",
+    )
+    date_msg = date_file.message_type.add(name="Date")
+    for number, name in ((1, "year"), (2, "month"), (3, "day")):
+        date_msg.field.add(
+            name=name,
+            number=number,
+            label=descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL,
+            type=descriptor_pb2.FieldDescriptorProto.TYPE_INT32,
+        )
+
+    user_file = descriptor_pb2.FileDescriptorProto(
+        name="calendar_test.proto",
+        package="calendar.v1",
+        syntax="proto3",
+        dependency=["google/type/date.proto", annotations_pb2.DESCRIPTOR.name],
+    )
+    event_msg = user_file.message_type.add(name="CalendarEvent")
+    event_msg.oneof_decl.add(name="_iso_date")
+    iso_date = event_msg.field.add(
+        name="iso_date",
+        number=1,
+        label=descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL,
+        type=descriptor_pb2.FieldDescriptorProto.TYPE_STRING,
+        proto3_optional=True,
+        oneof_index=0,
+    )
+    iso_date.options.Extensions[annotations_pb2.field].date.SetInParent()
+    event_msg.field.add(
+        name="google_date",
+        number=2,
+        label=descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL,
+        type=descriptor_pb2.FieldDescriptorProto.TYPE_MESSAGE,
+        type_name=".google.type.Date",
+    )
+    iso_dates = event_msg.field.add(
+        name="iso_dates",
+        number=3,
+        label=descriptor_pb2.FieldDescriptorProto.LABEL_REPEATED,
+        type=descriptor_pb2.FieldDescriptorProto.TYPE_STRING,
+    )
+    iso_dates.options.Extensions[annotations_pb2.field].date.SetInParent()
+
+    pool = descriptor_pool.DescriptorPool()  # ty: ignore[possibly-missing-implicit-call]
+    _add_descriptor_file(pool, annotations_pb2.DESCRIPTOR, set())
+    pool.Add(date_file)
+    pool.Add(user_file)
+    event_desc = pool.FindMessageTypeByName("calendar.v1.CalendarEvent")
+    date_desc = pool.FindMessageTypeByName("google.type.Date")
+    event_cls = message_factory.GetMessageClass(event_desc)
+    date_cls = message_factory.GetMessageClass(date_desc)
+
+    dataset = schema_pb2.DatasetSchema(
+        source_message="calendar.v1.CalendarEvent",
+        name="calendar_v1_calendar_event",
+        description="Calendar events with ISO and google.type.Date values.",
+        fields=[
+            schema_pb2.Field(
+                proto_full_name="calendar.v1.CalendarEvent.iso_date",
+                proto_number_path=[1],
+                name="iso_date",
+                stable_id=1,
+                presence=schema_pb2.PRESENCE_EXPLICIT,
+                nullable=True,
+                description="Canonical ISO 8601 date.",
+                type=schema_pb2.DataType(date=schema_pb2.DateType()),
+                synthetic_role=schema_pb2.SYNTHETIC_ROLE_PROTO_FIELD,
+                json_name="isoDate",
+                storage_name_source="iso_date",
+            ),
+            schema_pb2.Field(
+                proto_full_name="calendar.v1.CalendarEvent.google_date",
+                proto_number_path=[2],
+                name="google_date",
+                stable_id=2,
+                presence=schema_pb2.PRESENCE_EXPLICIT,
+                nullable=True,
+                description="Google Date message.",
+                type=schema_pb2.DataType(protobuf_type="google.type.Date", date=schema_pb2.DateType()),
+                synthetic_role=schema_pb2.SYNTHETIC_ROLE_PROTO_FIELD,
+                json_name="googleDate",
+                storage_name_source="google_date",
+            ),
+            schema_pb2.Field(
+                proto_full_name="calendar.v1.CalendarEvent.iso_dates",
+                proto_number_path=[3],
+                name="iso_dates",
+                stable_id=3,
+                presence=schema_pb2.PRESENCE_REPEATED,
+                nullable=False,
+                type=schema_pb2.DataType(
+                    list=schema_pb2.ListType(
+                        element=schema_pb2.Field(
+                            proto_full_name="calendar.v1.CalendarEvent.iso_dates[]",
+                            proto_number_path=[3],
+                            name="element",
+                            stable_id=4,
+                            presence=schema_pb2.PRESENCE_NOT_APPLICABLE,
+                            nullable=False,
+                            type=schema_pb2.DataType(date=schema_pb2.DateType()),
+                            synthetic_role=schema_pb2.SYNTHETIC_ROLE_LIST_ELEMENT,
+                        )
+                    )
+                ),
+                synthetic_role=schema_pb2.SYNTHETIC_ROLE_PROTO_FIELD,
+                json_name="isoDates",
+                storage_name_source="iso_dates",
+            ),
+        ],
+        last_field_id=4,
+    )
+
+    schema, diagnostics = arrow_schema(dataset)
+    assert schema.field("iso_date").type == pa.date32()
+    assert schema.field("google_date").type == pa.date32()
+    assert schema.field("iso_dates").type.value_type == pa.date32()
+    assert _metadata(schema, "invariant.description") == "Calendar events with ISO and google.type.Date values."
+    assert _metadata(schema.field("iso_date"), "invariant.description") == "Canonical ISO 8601 date."
+    assert _metadata(schema.field("iso_date"), "invariant.logical_type") == "date"
+
+    by_path = {item.field_path: item for item in diagnostics}
+    assert by_path["iso_date"].compatibility == schema_pb2.MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED
+    assert by_path["google_date"].compatibility == schema_pb2.MAPPING_COMPATIBILITY_RANGE_REDUCED
+
+    table, _ = arrow_table(
+        dataset,
+        [
+            event_cls(
+                iso_date="2024-02-29",
+                google_date=date_cls(year=2026, month=4, day=15),
+                iso_dates=["0001-01-01", "9999-12-31"],
+            ),
+            event_cls(),
+        ],
+    )
+    assert table.column("iso_date").to_pylist() == [datetime.date(2024, 2, 29), None]
+    assert table.column("google_date").to_pylist() == [datetime.date(2026, 4, 15), None]
+    assert table.column("iso_dates").to_pylist() == [[datetime.date(1, 1, 1), datetime.date(9999, 12, 31)], []]
+
+    parquet_path = tmp_path / "calendar.parquet"
+    pq.write_table(table, parquet_path)
+    restored = pq.read_table(parquet_path)
+    assert restored.equals(table)
+
+    # Reject non-canonical ISO dates and partial google.type.Date values.
+    for bad_iso in ("2026-02-29", "2026-4-5", "0000-01-01", "2026/04/15"):
+        with pytest.raises(ValueError, match=r"calendar date|ISO 8601"):
+            arrow_table(dataset, [event_cls(iso_date=bad_iso)])
+
+    for bad_google in (
+        date_cls(year=0, month=4, day=15),
+        date_cls(year=2026, month=0, day=15),
+        date_cls(year=2026, month=2, day=29),
+    ):
+        with pytest.raises(ValueError, match="calendar date"):
+            arrow_table(dataset, [event_cls(google_date=bad_google)])
+
+
+def test_polars_schema_lazy_import_and_arrow_derivation(monkeypatch: pytest.MonkeyPatch) -> None:
+    bundle = parse_schema_bundle(FIXED_LIST_BUNDLE.read_bytes())
+    dataset = find_dataset(bundle, "schema.test.v1.AnnotatedRecord")
+    assert dataset is not None
+
+    # When polars is not installed, calling polars_schema raises a clear optional-dependency error.
+    monkeypatch.setitem(sys.modules, "polars", None)
+    with pytest.raises(ModuleNotFoundError, match=r"optional 'polars' package"):
+        polars_schema(bundle, "schema.test.v1.AnnotatedRecord")
+
+    # With a polars module present, polars_schema derives directly from arrow_schema(dataset).empty_table().
+    seen_tables: list[pa.Table] = []
+
+    class FakeSchema(dict):
+        pass
+
+    class FakeDataFrame:
+        def __init__(self, table: pa.Table) -> None:
+            self.schema = FakeSchema({field.name: field.type for field in table.schema})
+
+    fake_polars = types.ModuleType("polars")
+
+    def fake_from_arrow(table: pa.Table) -> FakeDataFrame:
+        seen_tables.append(table)
+        return FakeDataFrame(table)
+
+    fake_polars.Schema = FakeSchema  # type: ignore[attr-defined]
+    fake_polars.from_arrow = fake_from_arrow  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "polars", fake_polars)
+
+    derived = polars_schema(bundle, "schema.test.v1.AnnotatedRecord")
+    expected_arrow, _ = arrow_schema(dataset)
+    assert isinstance(derived, FakeSchema)
+    assert list(derived.keys()) == [field.name for field in expected_arrow]
+    assert derived["effective_date"] == pa.date32()
+    assert derived["amount"] == pa.decimal128(18, 4)
+    assert len(seen_tables) == 1
+    assert seen_tables[0].num_rows == 0
+    assert seen_tables[0].schema.equals(expected_arrow, check_metadata=True)
+
+    # Storage name lookup and direct DatasetSchema inputs both work.
+    assert polars_schema(bundle, "schema_test_v1_annotated_record") == derived
+    assert polars_schema(dataset) == derived
+
+    # Single-dataset bundles work without dataset_name; multi-dataset bundles require it.
+    single_bundle = schema_pb2.SchemaBundle(
+        ir_version=bundle.ir_version,
+        mapping_version=bundle.mapping_version,
+        datasets=[dataset],
+    )
+    assert polars_schema(single_bundle) == derived
+
+    empty_dataset = schema_pb2.DatasetSchema(source_message="example.v1.Empty", name="example_v1_empty")
+    assert polars_schema(empty_dataset) == FakeSchema()
+
+    with pytest.raises(ValueError, match="dataset_name is required"):
+        polars_schema(bundle)
+    with pytest.raises(ValueError, match="not found"):
+        polars_schema(bundle, "schema.test.v1.Missing")
+    with pytest.raises(ValueError, match="does not match requested name"):
+        polars_schema(dataset, "schema.test.v1.Other")
+    with pytest.raises(TypeError, match="SchemaBundle or DatasetSchema"):
+        polars_schema("not-a-bundle")  # type: ignore[arg-type]

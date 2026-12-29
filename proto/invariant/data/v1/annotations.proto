@@ -30,6 +30,10 @@ message FixedBytesOptions {
   uint32 byte_length = 1;
 }
 
+// DateOptions refines a protobuf string containing canonical ISO 8601 calendar
+// date text (YYYY-MM-DD).
+message DateOptions {}
+
 // FixedListOptions refines a protobuf repeated field to an exact, non-zero
 // cardinality. It describes logical shape only; vector indexes and other
 // physical policy remain target configuration.
@@ -52,6 +56,9 @@ message FieldOptions {
 
     // Bytes whose length is exactly fixed_bytes.byte_length.
     FixedBytesOptions fixed_bytes = 3;
+
+    // A string containing canonical ISO 8601 calendar date text (YYYY-MM-DD).
+    DateOptions date = 5;
   }
 
   // Exact cardinality for a non-map repeated field. This is separate from

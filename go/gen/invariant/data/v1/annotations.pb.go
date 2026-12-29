@@ -200,6 +200,44 @@ func (x *FixedBytesOptions) GetByteLength() uint32 {
 	return 0
 }
 
+// DateOptions refines a protobuf string containing canonical ISO 8601 calendar
+// date text (YYYY-MM-DD).
+type DateOptions struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DateOptions) Reset() {
+	*x = DateOptions{}
+	mi := &file_invariant_data_v1_annotations_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DateOptions) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DateOptions) ProtoMessage() {}
+
+func (x *DateOptions) ProtoReflect() protoreflect.Message {
+	mi := &file_invariant_data_v1_annotations_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DateOptions.ProtoReflect.Descriptor instead.
+func (*DateOptions) Descriptor() ([]byte, []int) {
+	return file_invariant_data_v1_annotations_proto_rawDescGZIP(), []int{4}
+}
+
 // FixedListOptions refines a protobuf repeated field to an exact, non-zero
 // cardinality. It describes logical shape only; vector indexes and other
 // physical policy remain target configuration.
@@ -213,7 +251,7 @@ type FixedListOptions struct {
 
 func (x *FixedListOptions) Reset() {
 	*x = FixedListOptions{}
-	mi := &file_invariant_data_v1_annotations_proto_msgTypes[4]
+	mi := &file_invariant_data_v1_annotations_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -225,7 +263,7 @@ func (x *FixedListOptions) String() string {
 func (*FixedListOptions) ProtoMessage() {}
 
 func (x *FixedListOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_annotations_proto_msgTypes[4]
+	mi := &file_invariant_data_v1_annotations_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -238,7 +276,7 @@ func (x *FixedListOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FixedListOptions.ProtoReflect.Descriptor instead.
 func (*FixedListOptions) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_annotations_proto_rawDescGZIP(), []int{4}
+	return file_invariant_data_v1_annotations_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *FixedListOptions) GetLength() uint32 {
@@ -260,6 +298,7 @@ type FieldOptions struct {
 	//	*FieldOptions_Decimal
 	//	*FieldOptions_Uuid
 	//	*FieldOptions_FixedBytes
+	//	*FieldOptions_Date
 	SemanticType isFieldOptions_SemanticType `protobuf_oneof:"semantic_type"`
 	// Exact cardinality for a non-map repeated field. This is separate from
 	// semantic_type because it refines the collection rather than its element.
@@ -270,7 +309,7 @@ type FieldOptions struct {
 
 func (x *FieldOptions) Reset() {
 	*x = FieldOptions{}
-	mi := &file_invariant_data_v1_annotations_proto_msgTypes[5]
+	mi := &file_invariant_data_v1_annotations_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -282,7 +321,7 @@ func (x *FieldOptions) String() string {
 func (*FieldOptions) ProtoMessage() {}
 
 func (x *FieldOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_annotations_proto_msgTypes[5]
+	mi := &file_invariant_data_v1_annotations_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -295,7 +334,7 @@ func (x *FieldOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FieldOptions.ProtoReflect.Descriptor instead.
 func (*FieldOptions) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_annotations_proto_rawDescGZIP(), []int{5}
+	return file_invariant_data_v1_annotations_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *FieldOptions) GetSemanticType() isFieldOptions_SemanticType {
@@ -332,6 +371,15 @@ func (x *FieldOptions) GetFixedBytes() *FixedBytesOptions {
 	return nil
 }
 
+func (x *FieldOptions) GetDate() *DateOptions {
+	if x != nil {
+		if x, ok := x.SemanticType.(*FieldOptions_Date); ok {
+			return x.Date
+		}
+	}
+	return nil
+}
+
 func (x *FieldOptions) GetFixedList() *FixedListOptions {
 	if x != nil {
 		return x.FixedList
@@ -358,11 +406,18 @@ type FieldOptions_FixedBytes struct {
 	FixedBytes *FixedBytesOptions `protobuf:"bytes,3,opt,name=fixed_bytes,json=fixedBytes,proto3,oneof"`
 }
 
+type FieldOptions_Date struct {
+	// A string containing canonical ISO 8601 calendar date text (YYYY-MM-DD).
+	Date *DateOptions `protobuf:"bytes,5,opt,name=date,proto3,oneof"`
+}
+
 func (*FieldOptions_Decimal) isFieldOptions_SemanticType() {}
 
 func (*FieldOptions_Uuid) isFieldOptions_SemanticType() {}
 
 func (*FieldOptions_FixedBytes) isFieldOptions_SemanticType() {}
+
+func (*FieldOptions_Date) isFieldOptions_SemanticType() {}
 
 var file_invariant_data_v1_annotations_proto_extTypes = []protoimpl.ExtensionInfo{
 	{
@@ -411,14 +466,16 @@ const file_invariant_data_v1_annotations_proto_rawDesc = "" +
 	"\vUuidOptions\"4\n" +
 	"\x11FixedBytesOptions\x12\x1f\n" +
 	"\vbyte_length\x18\x01 \x01(\rR\n" +
-	"byteLength\"*\n" +
+	"byteLength\"\r\n" +
+	"\vDateOptions\"*\n" +
 	"\x10FixedListOptions\x12\x16\n" +
-	"\x06length\x18\x01 \x01(\rR\x06length\"\xa1\x02\n" +
+	"\x06length\x18\x01 \x01(\rR\x06length\"\xd7\x02\n" +
 	"\fFieldOptions\x12=\n" +
 	"\adecimal\x18\x01 \x01(\v2!.invariant.data.v1.DecimalOptionsH\x00R\adecimal\x124\n" +
 	"\x04uuid\x18\x02 \x01(\v2\x1e.invariant.data.v1.UuidOptionsH\x00R\x04uuid\x12G\n" +
 	"\vfixed_bytes\x18\x03 \x01(\v2$.invariant.data.v1.FixedBytesOptionsH\x00R\n" +
-	"fixedBytes\x12B\n" +
+	"fixedBytes\x124\n" +
+	"\x04date\x18\x05 \x01(\v2\x1e.invariant.data.v1.DateOptionsH\x00R\x04date\x12B\n" +
 	"\n" +
 	"fixed_list\x18\x04 \x01(\v2#.invariant.data.v1.FixedListOptionsR\tfixedListB\x0f\n" +
 	"\rsemantic_type:^\n" +
@@ -437,31 +494,33 @@ func file_invariant_data_v1_annotations_proto_rawDescGZIP() []byte {
 	return file_invariant_data_v1_annotations_proto_rawDescData
 }
 
-var file_invariant_data_v1_annotations_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_invariant_data_v1_annotations_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_invariant_data_v1_annotations_proto_goTypes = []any{
 	(*DatasetOptions)(nil),              // 0: invariant.data.v1.DatasetOptions
 	(*DecimalOptions)(nil),              // 1: invariant.data.v1.DecimalOptions
 	(*UuidOptions)(nil),                 // 2: invariant.data.v1.UuidOptions
 	(*FixedBytesOptions)(nil),           // 3: invariant.data.v1.FixedBytesOptions
-	(*FixedListOptions)(nil),            // 4: invariant.data.v1.FixedListOptions
-	(*FieldOptions)(nil),                // 5: invariant.data.v1.FieldOptions
-	(*descriptorpb.MessageOptions)(nil), // 6: google.protobuf.MessageOptions
-	(*descriptorpb.FieldOptions)(nil),   // 7: google.protobuf.FieldOptions
+	(*DateOptions)(nil),                 // 4: invariant.data.v1.DateOptions
+	(*FixedListOptions)(nil),            // 5: invariant.data.v1.FixedListOptions
+	(*FieldOptions)(nil),                // 6: invariant.data.v1.FieldOptions
+	(*descriptorpb.MessageOptions)(nil), // 7: google.protobuf.MessageOptions
+	(*descriptorpb.FieldOptions)(nil),   // 8: google.protobuf.FieldOptions
 }
 var file_invariant_data_v1_annotations_proto_depIdxs = []int32{
 	1, // 0: invariant.data.v1.FieldOptions.decimal:type_name -> invariant.data.v1.DecimalOptions
 	2, // 1: invariant.data.v1.FieldOptions.uuid:type_name -> invariant.data.v1.UuidOptions
 	3, // 2: invariant.data.v1.FieldOptions.fixed_bytes:type_name -> invariant.data.v1.FixedBytesOptions
-	4, // 3: invariant.data.v1.FieldOptions.fixed_list:type_name -> invariant.data.v1.FixedListOptions
-	6, // 4: invariant.data.v1.dataset:extendee -> google.protobuf.MessageOptions
-	7, // 5: invariant.data.v1.field:extendee -> google.protobuf.FieldOptions
-	0, // 6: invariant.data.v1.dataset:type_name -> invariant.data.v1.DatasetOptions
-	5, // 7: invariant.data.v1.field:type_name -> invariant.data.v1.FieldOptions
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	6, // [6:8] is the sub-list for extension type_name
-	4, // [4:6] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	4, // 3: invariant.data.v1.FieldOptions.date:type_name -> invariant.data.v1.DateOptions
+	5, // 4: invariant.data.v1.FieldOptions.fixed_list:type_name -> invariant.data.v1.FixedListOptions
+	7, // 5: invariant.data.v1.dataset:extendee -> google.protobuf.MessageOptions
+	8, // 6: invariant.data.v1.field:extendee -> google.protobuf.FieldOptions
+	0, // 7: invariant.data.v1.dataset:type_name -> invariant.data.v1.DatasetOptions
+	6, // 8: invariant.data.v1.field:type_name -> invariant.data.v1.FieldOptions
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	7, // [7:9] is the sub-list for extension type_name
+	5, // [5:7] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_invariant_data_v1_annotations_proto_init() }
@@ -469,10 +528,11 @@ func file_invariant_data_v1_annotations_proto_init() {
 	if File_invariant_data_v1_annotations_proto != nil {
 		return
 	}
-	file_invariant_data_v1_annotations_proto_msgTypes[5].OneofWrappers = []any{
+	file_invariant_data_v1_annotations_proto_msgTypes[6].OneofWrappers = []any{
 		(*FieldOptions_Decimal)(nil),
 		(*FieldOptions_Uuid)(nil),
 		(*FieldOptions_FixedBytes)(nil),
+		(*FieldOptions_Date)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -480,7 +540,7 @@ func file_invariant_data_v1_annotations_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_invariant_data_v1_annotations_proto_rawDesc), len(file_invariant_data_v1_annotations_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 2,
 			NumServices:   0,
 		},

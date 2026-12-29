@@ -128,4 +128,61 @@ func TestSchemaBundleLegacyMigrationFailsClosed(t *testing.T) {
 	require.NoError(t, err)
 	_, err = ParseSchemaBundle(encoded)
 	require.ErrorContains(t, err, "fields unknown to this migrator")
+
+	for _, pair := range [][2]uint32{{3, 2}, {4, 3}} {
+		legacyDate := &datav1.SchemaBundle{
+			IrVersion:      pair[0],
+			MappingVersion: pair[1],
+			Datasets: []*datav1.DatasetSchema{{
+				Name: "example_v1_record",
+				Fields: []*datav1.Field{{
+					Name: "trade_date",
+					Type: &datav1.DataType{Kind: &datav1.DataType_Date{Date: &datav1.DateType{}}},
+				}},
+			}},
+		}
+		encodedDate, marshalErr := proto.Marshal(legacyDate)
+		require.NoError(t, marshalErr)
+		_, err = ParseSchemaBundle(encodedDate)
+		require.ErrorContains(t, err, "logical date type")
+	}
+}
+
+func TestSchemaBundleMigratesIRv4MappingV3ArtifactWithoutChangingIdentityState(t *testing.T) {
+	legacy := &datav1.SchemaBundle{
+		IrVersion:      4,
+		MappingVersion: 3,
+		Datasets: []*datav1.DatasetSchema{{
+			SourceMessage: "example.v1.VectorRecord",
+			Name:          "example_v1_vector_record",
+			LastFieldId:   3,
+			Fields: []*datav1.Field{{
+				Name:     "embedding",
+				StableId: 1,
+				Type: &datav1.DataType{Kind: &datav1.DataType_List{List: &datav1.ListType{
+					FixedLength: 8,
+					Element: &datav1.Field{
+						Name:     "element",
+						StableId: 2,
+						Type: &datav1.DataType{Kind: &datav1.DataType_Primitive{
+							Primitive: &datav1.PrimitiveType{Kind: datav1.PrimitiveKind_PRIMITIVE_KIND_FLOAT},
+						}},
+					},
+				}}},
+			}},
+			RetiredFields: []*datav1.RetiredField{{
+				Identity: "field:9", StableId: 3, ProtoFullName: "example.v1.VectorRecord.old", Name: "old",
+			}},
+		}},
+	}
+	encoded, err := proto.MarshalOptions{Deterministic: true}.Marshal(legacy)
+	require.NoError(t, err)
+
+	migrated, err := ParseSchemaBundle(encoded)
+	require.NoError(t, err)
+	assert.Equal(t, IRVersion, migrated.GetIrVersion())
+	assert.Equal(t, MappingVersion, migrated.GetMappingVersion())
+	require.Len(t, migrated.GetDatasets(), 1)
+	assert.True(t, proto.Equal(legacy.GetDatasets()[0], migrated.GetDatasets()[0]))
+	assert.EqualValues(t, 8, migrated.GetDatasets()[0].GetFields()[0].GetType().GetList().GetFixedLength())
 }

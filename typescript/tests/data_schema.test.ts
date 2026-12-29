@@ -6,6 +6,8 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, test } from "vitest";
 
 import {
+  CloudEventBatchSchema,
+  CloudEventSchema,
   findDataset,
   migrateSchemaBundle,
   Presence,
@@ -28,7 +30,7 @@ describe("canonical data schema", () => {
 
     expect(bundle.irVersion).toBe(SCHEMA_IR_VERSION);
     expect(bundle.mappingVersion).toBe(SCHEMA_MAPPING_VERSION);
-    expect([bundle.irVersion, bundle.mappingVersion]).toEqual([4, 3]);
+    expect([bundle.irVersion, bundle.mappingVersion]).toEqual([5, 4]);
     expect(bundle.datasets.map((dataset) => dataset.sourceMessage)).toEqual([
       "data.v1.CanonicalRecord",
       "data.v1.Proto2Record",
@@ -152,12 +154,69 @@ describe("canonical data schema", () => {
   test.each([
     [3, 3],
     [4, 2],
+    [4, 4],
+    [5, 3],
   ])("rejects mixed migration version pair %i/%i", (irVersion, mappingVersion) => {
     const bundle = create(SchemaBundleSchema, { irVersion, mappingVersion });
 
     expect(() => migrateSchemaBundle(bundle)).toThrow(
       `version pair ir_version=${irVersion} mapping_version=${mappingVersion}`,
     );
+  });
+
+  test("migrates IR v4 / mapping v3 with fixed lists and rejects legacy date fields", () => {
+    const legacyV4 = create(SchemaBundleSchema, {
+      irVersion: 4,
+      mappingVersion: 3,
+      datasets: [
+        {
+          sourceMessage: "example.v1.VectorRecord",
+          name: "example_v1_vector_record",
+          lastFieldId: 2,
+          fields: [
+            {
+              name: "embedding",
+              stableId: 1,
+              type: {
+                kind: {
+                  case: "list",
+                  value: {
+                    element: {
+                      name: "element",
+                      stableId: 2,
+                      type: { kind: { case: "primitive", value: { kind: PrimitiveKind.FLOAT } } },
+                    },
+                    fixedLength: 8,
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const migrated = parseSchemaBundle(toBinary(SchemaBundleSchema, legacyV4));
+    expect([migrated.irVersion, migrated.mappingVersion]).toEqual([SCHEMA_IR_VERSION, SCHEMA_MAPPING_VERSION]);
+    expect(migrated.datasets[0]?.fields[0]?.type?.kind).toEqual(
+      expect.objectContaining({ case: "list", value: expect.objectContaining({ fixedLength: 8 }) }),
+    );
+
+    for (const [irVersion, mappingVersion] of [
+      [3, 2],
+      [4, 3],
+    ] as const) {
+      const legacyDate = create(SchemaBundleSchema, {
+        irVersion,
+        mappingVersion,
+        datasets: [
+          {
+            name: "example_v1_record",
+            fields: [{ name: "trade_date", type: { kind: { case: "date", value: {} } } }],
+          },
+        ],
+      });
+      expect(() => migrateSchemaBundle(legacyDate)).toThrow("contains logical date type");
+    }
   });
 
   test("rejects fixed lists that could not exist in mapping version 2", () => {
@@ -212,6 +271,7 @@ describe("canonical data schema", () => {
             { name: "amount", type: { kind: { case: "decimal", value: { precision: 18, scale: 4 } } } },
             { name: "id", type: { kind: { case: "uuid", value: {} } } },
             { name: "digest", type: { kind: { case: "fixedBytes", value: { byteLength: 32 } } } },
+            { name: "effective_date", type: { kind: { case: "date", value: {} } } },
             {
               name: "embedding",
               type: {
@@ -244,7 +304,8 @@ describe("canonical data schema", () => {
     });
     expect(fields?.[1]?.type?.kind.case).toBe("uuid");
     expect(fields?.[2]?.type?.kind).toEqual({ case: "fixedBytes", value: expect.objectContaining({ byteLength: 32 }) });
-    expect(fields?.[3]?.type?.kind).toEqual({
+    expect(fields?.[3]?.type?.kind.case).toBe("date");
+    expect(fields?.[4]?.type?.kind).toEqual({
       case: "list",
       value: expect.objectContaining({
         fixedLength: 1536,
@@ -258,5 +319,15 @@ describe("canonical data schema", () => {
         }),
       }),
     });
+
+    const event = create(CloudEventSchema, {
+      id: "evt-1",
+      source: "urn:test",
+      specVersion: "1.0",
+      type: "example.v1.created",
+    });
+    const batch = create(CloudEventBatchSchema, { events: [event] });
+    expect(batch.events).toHaveLength(1);
+    expect(batch.events[0]?.specVersion).toBe("1.0");
   });
 });

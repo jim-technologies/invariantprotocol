@@ -186,7 +186,7 @@ class Field(_message.Message):
     def __init__(self, proto_full_name: _Optional[str] = ..., proto_number_path: _Optional[_Iterable[int]] = ..., name: _Optional[str] = ..., stable_id: _Optional[int] = ..., presence: _Optional[_Union[Presence, str]] = ..., nullable: _Optional[bool] = ..., oneof: _Optional[str] = ..., description: _Optional[str] = ..., type: _Optional[_Union[DataType, _Mapping]] = ..., synthetic_role: _Optional[_Union[SyntheticRole, str]] = ..., has_default: _Optional[bool] = ..., protobuf_default: _Optional[str] = ..., json_name: _Optional[str] = ..., storage_name_source: _Optional[str] = ...) -> None: ...
 
 class DataType(_message.Message):
-    __slots__ = ("protobuf_type", "primitive", "enum", "struct", "list", "map", "timestamp", "duration", "json", "decimal", "uuid", "fixed_bytes")
+    __slots__ = ("protobuf_type", "primitive", "enum", "struct", "list", "map", "timestamp", "duration", "json", "decimal", "uuid", "fixed_bytes", "date")
     PROTOBUF_TYPE_FIELD_NUMBER: _ClassVar[int]
     PRIMITIVE_FIELD_NUMBER: _ClassVar[int]
     ENUM_FIELD_NUMBER: _ClassVar[int]
@@ -199,6 +199,7 @@ class DataType(_message.Message):
     DECIMAL_FIELD_NUMBER: _ClassVar[int]
     UUID_FIELD_NUMBER: _ClassVar[int]
     FIXED_BYTES_FIELD_NUMBER: _ClassVar[int]
+    DATE_FIELD_NUMBER: _ClassVar[int]
     protobuf_type: str
     primitive: PrimitiveType
     enum: EnumType
@@ -211,7 +212,12 @@ class DataType(_message.Message):
     decimal: DecimalType
     uuid: UuidType
     fixed_bytes: FixedBytesType
-    def __init__(self, protobuf_type: _Optional[str] = ..., primitive: _Optional[_Union[PrimitiveType, _Mapping]] = ..., enum: _Optional[_Union[EnumType, _Mapping]] = ..., struct: _Optional[_Union[StructType, _Mapping]] = ..., list: _Optional[_Union[ListType, _Mapping]] = ..., map: _Optional[_Union[MapType, _Mapping]] = ..., timestamp: _Optional[_Union[TimestampType, _Mapping]] = ..., duration: _Optional[_Union[DurationType, _Mapping]] = ..., json: _Optional[_Union[JsonType, _Mapping]] = ..., decimal: _Optional[_Union[DecimalType, _Mapping]] = ..., uuid: _Optional[_Union[UuidType, _Mapping]] = ..., fixed_bytes: _Optional[_Union[FixedBytesType, _Mapping]] = ...) -> None: ...
+    date: DateType
+    def __init__(self, protobuf_type: _Optional[str] = ..., primitive: _Optional[_Union[PrimitiveType, _Mapping]] = ..., enum: _Optional[_Union[EnumType, _Mapping]] = ..., struct: _Optional[_Union[StructType, _Mapping]] = ..., list: _Optional[_Union[ListType, _Mapping]] = ..., map: _Optional[_Union[MapType, _Mapping]] = ..., timestamp: _Optional[_Union[TimestampType, _Mapping]] = ..., duration: _Optional[_Union[DurationType, _Mapping]] = ..., json: _Optional[_Union[JsonType, _Mapping]] = ..., decimal: _Optional[_Union[DecimalType, _Mapping]] = ..., uuid: _Optional[_Union[UuidType, _Mapping]] = ..., fixed_bytes: _Optional[_Union[FixedBytesType, _Mapping]] = ..., date: _Optional[_Union[DateType, _Mapping]] = ...) -> None: ...
+
+class DateType(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
 
 class DecimalType(_message.Message):
     __slots__ = ("precision", "scale")

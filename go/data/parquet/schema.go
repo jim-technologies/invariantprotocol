@@ -187,6 +187,14 @@ func fieldDiagnostics(field *datav1.Field, path string) []*datav1.MappingDiagnos
 			"exact-width protobuf bytes map losslessly to Parquet FIXED_LEN_BYTE_ARRAY(%d)",
 			kind.FixedBytes.GetByteLength(),
 		)
+	case *datav1.DataType_Date:
+		if field.GetType().GetProtobufType() == "google.type.Date" {
+			compatibility = datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED
+			message = "google.type.Date is decoded into Parquet DATE over INT32; partial dates with zero year, month, or day are not representable"
+		} else {
+			compatibility = datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED
+			message = "canonical ISO 8601 date text is decoded into Parquet DATE over INT32; calendar date values are preserved but the physical representation changes"
+		}
 	case *datav1.DataType_Enum:
 		if kind.Enum.GetClosed() {
 			compatibility = datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_WIDENED

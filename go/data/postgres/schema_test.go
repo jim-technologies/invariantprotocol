@@ -85,15 +85,25 @@ func TestSemanticRefinementDDL(t *testing.T) {
 	require.Contains(t, ddl, `"amount" NUMERIC(18,4)`)
 	require.Contains(t, ddl, `"record_id" UUID`)
 	require.Contains(t, ddl, `"digest" BYTEA CONSTRAINT "semantic_record_digest_fixed_bytes_check" CHECK (octet_length("digest") = 24)`)
+	require.Contains(t, ddl, `"effective_date" DATE`)
+	require.Contains(t, ddl, `"google_date" DATE`)
+	require.Contains(t, ddl, `COMMENT ON COLUMN "semantic_record"."effective_date" IS 'Calendar settlement date.';`)
 
-	for _, path := range []string{"amount", "record_id"} {
+	for _, path := range []string{"amount", "record_id", "effective_date"} {
 		require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED, diagnostic(t, diagnostics, path).GetCompatibility())
 	}
+	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED, diagnostic(t, diagnostics, "google_date").GetCompatibility())
 	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_LOSSLESS, diagnostic(t, diagnostics, "digest").GetCompatibility())
 
 	datasetField(t, dataset, "record_id").Presence = datav1.Presence_PRESENCE_IMPLICIT
 	datasetField(t, dataset, "record_id").Nullable = false
 	_, _, err = DDL(dataset)
+	require.ErrorContains(t, err, "implicit protobuf presence has no valid default for a refined logical type")
+
+	implicitDate := semanticDataset()
+	datasetField(t, implicitDate, "effective_date").Presence = datav1.Presence_PRESENCE_IMPLICIT
+	datasetField(t, implicitDate, "effective_date").Nullable = false
+	_, _, err = DDL(implicitDate)
 	require.ErrorContains(t, err, "implicit protobuf presence has no valid default for a refined logical type")
 }
 
@@ -173,6 +183,24 @@ func semanticDataset() *datav1.DatasetSchema {
 				Type: &datav1.DataType{Kind: &datav1.DataType_FixedBytes{FixedBytes: &datav1.FixedBytesType{
 					ByteLength: 24,
 				}}},
+			},
+			{
+				Name:        "effective_date",
+				StableId:    4,
+				Presence:    datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable:    true,
+				Description: "Calendar settlement date.",
+				Type:        &datav1.DataType{Kind: &datav1.DataType_Date{Date: &datav1.DateType{}}},
+			},
+			{
+				Name:     "google_date",
+				StableId: 5,
+				Presence: datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable: true,
+				Type: &datav1.DataType{
+					ProtobufType: "google.type.Date",
+					Kind:         &datav1.DataType_Date{Date: &datav1.DateType{}},
+				},
 			},
 		},
 	}

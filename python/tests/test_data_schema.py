@@ -5,12 +5,15 @@ import pytest
 from invariant import (
     SCHEMA_IR_VERSION,
     SCHEMA_MAPPING_VERSION,
+    CloudEvent,
+    CloudEventBatch,
     find_dataset,
     migrate_schema_bundle,
     parse_schema_bundle,
     serialize_schema_bundle,
 )
 from invariant.gen.invariant.data.v1 import annotations_pb2, schema_pb2
+from invariant.gen.io.cloudevents.v1 import cloudevents_pb2
 
 GOLDEN_BUNDLE = Path(__file__).resolve().parents[2] / "testdata" / "data.schema.binpb"
 
@@ -24,8 +27,8 @@ def test_reads_shared_canonical_schema_bundle() -> None:
     encoded = GOLDEN_BUNDLE.read_bytes()
     bundle = parse_schema_bundle(encoded)
 
-    assert bundle.ir_version == SCHEMA_IR_VERSION == 4
-    assert bundle.mapping_version == SCHEMA_MAPPING_VERSION == 3
+    assert bundle.ir_version == SCHEMA_IR_VERSION == 5
+    assert bundle.mapping_version == SCHEMA_MAPPING_VERSION == 4
     assert [dataset.source_message for dataset in bundle.datasets] == [
         "data.v1.CanonicalRecord",
         "data.v1.Proto2Record",
@@ -145,12 +148,66 @@ def test_migrates_exact_legacy_version_without_losing_schema_state() -> None:
     assert migrate_schema_bundle(migrated) is migrated
 
 
-@pytest.mark.parametrize(("ir_version", "mapping_version"), [(3, 3), (4, 2)])
+@pytest.mark.parametrize(("ir_version", "mapping_version"), [(3, 3), (4, 2), (4, 4), (5, 3)])
 def test_migration_rejects_mixed_version_pairs(ir_version: int, mapping_version: int) -> None:
     bundle = schema_pb2.SchemaBundle(ir_version=ir_version, mapping_version=mapping_version)
 
     with pytest.raises(ValueError, match=rf"version pair ir_version={ir_version} mapping_version={mapping_version}"):
         migrate_schema_bundle(bundle)
+
+
+def test_migrates_ir_v4_mapping_v3_with_fixed_list_and_rejects_legacy_date() -> None:
+    legacy_v4 = schema_pb2.SchemaBundle(
+        ir_version=4,
+        mapping_version=3,
+        datasets=[
+            schema_pb2.DatasetSchema(
+                source_message="example.v1.VectorRecord",
+                name="example_v1_vector_record",
+                last_field_id=2,
+                fields=[
+                    schema_pb2.Field(
+                        name="embedding",
+                        stable_id=1,
+                        type=schema_pb2.DataType(
+                            list=schema_pb2.ListType(
+                                element=schema_pb2.Field(
+                                    name="element",
+                                    stable_id=2,
+                                    type=schema_pb2.DataType(
+                                        primitive=schema_pb2.PrimitiveType(kind=schema_pb2.PRIMITIVE_KIND_FLOAT)
+                                    ),
+                                ),
+                                fixed_length=8,
+                            )
+                        ),
+                    )
+                ],
+            )
+        ],
+    )
+    migrated = parse_schema_bundle(legacy_v4.SerializeToString())
+    assert (migrated.ir_version, migrated.mapping_version) == (SCHEMA_IR_VERSION, SCHEMA_MAPPING_VERSION)
+    assert migrated.datasets[0].fields[0].type.list.fixed_length == 8
+
+    for ir_version, mapping_version in [(3, 2), (4, 3)]:
+        legacy_date = schema_pb2.SchemaBundle(
+            ir_version=ir_version,
+            mapping_version=mapping_version,
+            datasets=[
+                schema_pb2.DatasetSchema(
+                    name="example_v1_record",
+                    fields=[
+                        schema_pb2.Field(
+                            name="trade_date",
+                            type=schema_pb2.DataType(date=schema_pb2.DateType()),
+                        )
+                    ],
+                )
+            ],
+        )
+        with pytest.raises(ValueError, match=r"contains logical date type"):
+            migrate_schema_bundle(legacy_date)
 
 
 def test_migration_rejects_fixed_lists_that_could_not_exist_in_mapping_v2() -> None:
@@ -209,6 +266,10 @@ def test_round_trips_portable_refined_types_and_fixed_list_shape() -> None:
                         type=schema_pb2.DataType(fixed_bytes=schema_pb2.FixedBytesType(byte_length=32)),
                     ),
                     schema_pb2.Field(
+                        name="effective_date",
+                        type=schema_pb2.DataType(date=schema_pb2.DateType()),
+                    ),
+                    schema_pb2.Field(
                         name="embedding",
                         type=schema_pb2.DataType(
                             list=schema_pb2.ListType(
@@ -234,6 +295,20 @@ def test_round_trips_portable_refined_types_and_fixed_list_shape() -> None:
     assert fields[1].type.WhichOneof("kind") == "uuid"
     assert fields[2].type.WhichOneof("kind") == "fixed_bytes"
     assert fields[2].type.fixed_bytes.byte_length == 32
-    assert fields[3].type.WhichOneof("kind") == "list"
-    assert fields[3].type.list.fixed_length == 1536
-    assert fields[3].type.list.element.type.primitive.kind == schema_pb2.PRIMITIVE_KIND_FLOAT
+    assert fields[3].type.WhichOneof("kind") == "date"
+    assert fields[4].type.WhichOneof("kind") == "list"
+    assert fields[4].type.list.fixed_length == 1536
+    assert fields[4].type.list.element.type.primitive.kind == schema_pb2.PRIMITIVE_KIND_FLOAT
+
+
+def test_cloudevents_v1_top_level_export_parity() -> None:
+    assert CloudEvent is cloudevents_pb2.CloudEvent
+    assert CloudEventBatch is cloudevents_pb2.CloudEventBatch
+    event = CloudEvent(id="evt-1", source="urn:test", spec_version="1.0", type="example.v1.created")
+    decoded = CloudEvent.FromString(event.SerializeToString())
+    assert (decoded.id, decoded.source, decoded.spec_version, decoded.type) == (
+        "evt-1",
+        "urn:test",
+        "1.0",
+        "example.v1.created",
+    )

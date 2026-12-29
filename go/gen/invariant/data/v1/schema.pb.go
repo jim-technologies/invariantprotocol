@@ -883,6 +883,7 @@ type DataType struct {
 	//	*DataType_Decimal
 	//	*DataType_Uuid
 	//	*DataType_FixedBytes
+	//	*DataType_Date
 	Kind          isDataType_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1031,6 +1032,15 @@ func (x *DataType) GetFixedBytes() *FixedBytesType {
 	return nil
 }
 
+func (x *DataType) GetDate() *DateType {
+	if x != nil {
+		if x, ok := x.Kind.(*DataType_Date); ok {
+			return x.Date
+		}
+	}
+	return nil
+}
+
 type isDataType_Kind interface {
 	isDataType_Kind()
 }
@@ -1090,6 +1100,11 @@ type DataType_FixedBytes struct {
 	FixedBytes *FixedBytesType `protobuf:"bytes,12,opt,name=fixed_bytes,json=fixedBytes,proto3,oneof"`
 }
 
+type DataType_Date struct {
+	// A proleptic Gregorian calendar date without time of day or timezone.
+	Date *DateType `protobuf:"bytes,13,opt,name=date,proto3,oneof"`
+}
+
 func (*DataType_Primitive) isDataType_Kind() {}
 
 func (*DataType_Enum) isDataType_Kind() {}
@@ -1112,6 +1127,47 @@ func (*DataType_Uuid) isDataType_Kind() {}
 
 func (*DataType_FixedBytes) isDataType_Kind() {}
 
+func (*DataType_Date) isDataType_Kind() {}
+
+// DateType represents a proleptic Gregorian calendar date (year, month, day)
+// without a time of day or timezone. It is carried as either canonical
+// ISO 8601 text (YYYY-MM-DD) or google.type.Date.
+type DateType struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DateType) Reset() {
+	*x = DateType{}
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DateType) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DateType) ProtoMessage() {}
+
+func (x *DateType) ProtoReflect() protoreflect.Message {
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DateType.ProtoReflect.Descriptor instead.
+func (*DateType) Descriptor() ([]byte, []int) {
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{5}
+}
+
 // DecimalType refines a protobuf string into a portable fixed-precision
 // decimal. Precision is capped at 38 so Arrow Decimal128, Parquet, Iceberg,
 // and PostgreSQL can share one definition.
@@ -1128,7 +1184,7 @@ type DecimalType struct {
 
 func (x *DecimalType) Reset() {
 	*x = DecimalType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[5]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1140,7 +1196,7 @@ func (x *DecimalType) String() string {
 func (*DecimalType) ProtoMessage() {}
 
 func (x *DecimalType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[5]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1153,7 +1209,7 @@ func (x *DecimalType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecimalType.ProtoReflect.Descriptor instead.
 func (*DecimalType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{5}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *DecimalType) GetPrecision() uint32 {
@@ -1179,7 +1235,7 @@ type UuidType struct {
 
 func (x *UuidType) Reset() {
 	*x = UuidType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[6]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1191,7 +1247,7 @@ func (x *UuidType) String() string {
 func (*UuidType) ProtoMessage() {}
 
 func (x *UuidType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[6]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1204,7 +1260,7 @@ func (x *UuidType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UuidType.ProtoReflect.Descriptor instead.
 func (*UuidType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{6}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{7}
 }
 
 // FixedBytesType refines protobuf bytes to an exact, non-zero byte width.
@@ -1218,7 +1274,7 @@ type FixedBytesType struct {
 
 func (x *FixedBytesType) Reset() {
 	*x = FixedBytesType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[7]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1230,7 +1286,7 @@ func (x *FixedBytesType) String() string {
 func (*FixedBytesType) ProtoMessage() {}
 
 func (x *FixedBytesType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[7]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1243,7 +1299,7 @@ func (x *FixedBytesType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FixedBytesType.ProtoReflect.Descriptor instead.
 func (*FixedBytesType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{7}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FixedBytesType) GetByteLength() uint32 {
@@ -1265,7 +1321,7 @@ type PrimitiveType struct {
 
 func (x *PrimitiveType) Reset() {
 	*x = PrimitiveType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[8]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1277,7 +1333,7 @@ func (x *PrimitiveType) String() string {
 func (*PrimitiveType) ProtoMessage() {}
 
 func (x *PrimitiveType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[8]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1290,7 +1346,7 @@ func (x *PrimitiveType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrimitiveType.ProtoReflect.Descriptor instead.
 func (*PrimitiveType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{8}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PrimitiveType) GetKind() PrimitiveKind {
@@ -1315,7 +1371,7 @@ type EnumType struct {
 
 func (x *EnumType) Reset() {
 	*x = EnumType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[9]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1327,7 +1383,7 @@ func (x *EnumType) String() string {
 func (*EnumType) ProtoMessage() {}
 
 func (x *EnumType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[9]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1340,7 +1396,7 @@ func (x *EnumType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnumType.ProtoReflect.Descriptor instead.
 func (*EnumType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{9}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *EnumType) GetFullName() string {
@@ -1379,7 +1435,7 @@ type EnumValue struct {
 
 func (x *EnumValue) Reset() {
 	*x = EnumValue{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[10]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1391,7 +1447,7 @@ func (x *EnumValue) String() string {
 func (*EnumValue) ProtoMessage() {}
 
 func (x *EnumValue) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[10]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1404,7 +1460,7 @@ func (x *EnumValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnumValue.ProtoReflect.Descriptor instead.
 func (*EnumValue) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{10}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *EnumValue) GetName() string {
@@ -1439,7 +1495,7 @@ type StructType struct {
 
 func (x *StructType) Reset() {
 	*x = StructType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[11]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1451,7 +1507,7 @@ func (x *StructType) String() string {
 func (*StructType) ProtoMessage() {}
 
 func (x *StructType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[11]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1464,7 +1520,7 @@ func (x *StructType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StructType.ProtoReflect.Descriptor instead.
 func (*StructType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{11}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *StructType) GetFields() []*Field {
@@ -1488,7 +1544,7 @@ type ListType struct {
 
 func (x *ListType) Reset() {
 	*x = ListType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[12]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1500,7 +1556,7 @@ func (x *ListType) String() string {
 func (*ListType) ProtoMessage() {}
 
 func (x *ListType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[12]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1513,7 +1569,7 @@ func (x *ListType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListType.ProtoReflect.Descriptor instead.
 func (*ListType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{12}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListType) GetElement() *Field {
@@ -1543,7 +1599,7 @@ type MapType struct {
 
 func (x *MapType) Reset() {
 	*x = MapType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[13]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1555,7 +1611,7 @@ func (x *MapType) String() string {
 func (*MapType) ProtoMessage() {}
 
 func (x *MapType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[13]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1568,7 +1624,7 @@ func (x *MapType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MapType.ProtoReflect.Descriptor instead.
 func (*MapType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{13}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *MapType) GetKey() *Field {
@@ -1598,7 +1654,7 @@ type TimestampType struct {
 
 func (x *TimestampType) Reset() {
 	*x = TimestampType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[14]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1610,7 +1666,7 @@ func (x *TimestampType) String() string {
 func (*TimestampType) ProtoMessage() {}
 
 func (x *TimestampType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[14]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1623,7 +1679,7 @@ func (x *TimestampType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TimestampType.ProtoReflect.Descriptor instead.
 func (*TimestampType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{14}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *TimestampType) GetUnit() TimeUnit {
@@ -1651,7 +1707,7 @@ type DurationType struct {
 
 func (x *DurationType) Reset() {
 	*x = DurationType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[15]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1663,7 +1719,7 @@ func (x *DurationType) String() string {
 func (*DurationType) ProtoMessage() {}
 
 func (x *DurationType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[15]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1676,7 +1732,7 @@ func (x *DurationType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DurationType.ProtoReflect.Descriptor instead.
 func (*DurationType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{15}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DurationType) GetUnit() TimeUnit {
@@ -1698,7 +1754,7 @@ type JsonType struct {
 
 func (x *JsonType) Reset() {
 	*x = JsonType{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[16]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1710,7 +1766,7 @@ func (x *JsonType) String() string {
 func (*JsonType) ProtoMessage() {}
 
 func (x *JsonType) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[16]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1723,7 +1779,7 @@ func (x *JsonType) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JsonType.ProtoReflect.Descriptor instead.
 func (*JsonType) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{16}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *JsonType) GetKind() JsonKind {
@@ -1749,7 +1805,7 @@ type MappingDiagnostic struct {
 
 func (x *MappingDiagnostic) Reset() {
 	*x = MappingDiagnostic{}
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[17]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1761,7 +1817,7 @@ func (x *MappingDiagnostic) String() string {
 func (*MappingDiagnostic) ProtoMessage() {}
 
 func (x *MappingDiagnostic) ProtoReflect() protoreflect.Message {
-	mi := &file_invariant_data_v1_schema_proto_msgTypes[17]
+	mi := &file_invariant_data_v1_schema_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1774,7 +1830,7 @@ func (x *MappingDiagnostic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MappingDiagnostic.ProtoReflect.Descriptor instead.
 func (*MappingDiagnostic) Descriptor() ([]byte, []int) {
-	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{17}
+	return file_invariant_data_v1_schema_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *MappingDiagnostic) GetFieldPath() string {
@@ -1838,7 +1894,7 @@ const file_invariant_data_v1_schema_proto_rawDesc = "" +
 	"hasDefault\x12)\n" +
 	"\x10protobuf_default\x18\f \x01(\tR\x0fprotobufDefault\x12\x1b\n" +
 	"\tjson_name\x18\r \x01(\tR\bjsonName\x12.\n" +
-	"\x13storage_name_source\x18\x0e \x01(\tR\x11storageNameSource\"\xb1\x05\n" +
+	"\x13storage_name_source\x18\x0e \x01(\tR\x11storageNameSource\"\xe4\x05\n" +
 	"\bDataType\x12#\n" +
 	"\rprotobuf_type\x18\x01 \x01(\tR\fprotobufType\x12@\n" +
 	"\tprimitive\x18\x02 \x01(\v2 .invariant.data.v1.PrimitiveTypeH\x00R\tprimitive\x121\n" +
@@ -1853,8 +1909,11 @@ const file_invariant_data_v1_schema_proto_rawDesc = "" +
 	" \x01(\v2\x1e.invariant.data.v1.DecimalTypeH\x00R\adecimal\x121\n" +
 	"\x04uuid\x18\v \x01(\v2\x1b.invariant.data.v1.UuidTypeH\x00R\x04uuid\x12D\n" +
 	"\vfixed_bytes\x18\f \x01(\v2!.invariant.data.v1.FixedBytesTypeH\x00R\n" +
-	"fixedBytesB\x06\n" +
-	"\x04kind\"A\n" +
+	"fixedBytes\x121\n" +
+	"\x04date\x18\r \x01(\v2\x1b.invariant.data.v1.DateTypeH\x00R\x04dateB\x06\n" +
+	"\x04kind\"\n" +
+	"\n" +
+	"\bDateType\"A\n" +
 	"\vDecimalType\x12\x1c\n" +
 	"\tprecision\x18\x01 \x01(\rR\tprecision\x12\x14\n" +
 	"\x05scale\x18\x02 \x01(\rR\x05scale\"\n" +
@@ -1958,7 +2017,7 @@ func file_invariant_data_v1_schema_proto_rawDescGZIP() []byte {
 }
 
 var file_invariant_data_v1_schema_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_invariant_data_v1_schema_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_invariant_data_v1_schema_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_invariant_data_v1_schema_proto_goTypes = []any{
 	(Presence)(0),             // 0: invariant.data.v1.Presence
 	(SyntheticRole)(0),        // 1: invariant.data.v1.SyntheticRole
@@ -1971,19 +2030,20 @@ var file_invariant_data_v1_schema_proto_goTypes = []any{
 	(*RetiredField)(nil),      // 8: invariant.data.v1.RetiredField
 	(*Field)(nil),             // 9: invariant.data.v1.Field
 	(*DataType)(nil),          // 10: invariant.data.v1.DataType
-	(*DecimalType)(nil),       // 11: invariant.data.v1.DecimalType
-	(*UuidType)(nil),          // 12: invariant.data.v1.UuidType
-	(*FixedBytesType)(nil),    // 13: invariant.data.v1.FixedBytesType
-	(*PrimitiveType)(nil),     // 14: invariant.data.v1.PrimitiveType
-	(*EnumType)(nil),          // 15: invariant.data.v1.EnumType
-	(*EnumValue)(nil),         // 16: invariant.data.v1.EnumValue
-	(*StructType)(nil),        // 17: invariant.data.v1.StructType
-	(*ListType)(nil),          // 18: invariant.data.v1.ListType
-	(*MapType)(nil),           // 19: invariant.data.v1.MapType
-	(*TimestampType)(nil),     // 20: invariant.data.v1.TimestampType
-	(*DurationType)(nil),      // 21: invariant.data.v1.DurationType
-	(*JsonType)(nil),          // 22: invariant.data.v1.JsonType
-	(*MappingDiagnostic)(nil), // 23: invariant.data.v1.MappingDiagnostic
+	(*DateType)(nil),          // 11: invariant.data.v1.DateType
+	(*DecimalType)(nil),       // 12: invariant.data.v1.DecimalType
+	(*UuidType)(nil),          // 13: invariant.data.v1.UuidType
+	(*FixedBytesType)(nil),    // 14: invariant.data.v1.FixedBytesType
+	(*PrimitiveType)(nil),     // 15: invariant.data.v1.PrimitiveType
+	(*EnumType)(nil),          // 16: invariant.data.v1.EnumType
+	(*EnumValue)(nil),         // 17: invariant.data.v1.EnumValue
+	(*StructType)(nil),        // 18: invariant.data.v1.StructType
+	(*ListType)(nil),          // 19: invariant.data.v1.ListType
+	(*MapType)(nil),           // 20: invariant.data.v1.MapType
+	(*TimestampType)(nil),     // 21: invariant.data.v1.TimestampType
+	(*DurationType)(nil),      // 22: invariant.data.v1.DurationType
+	(*JsonType)(nil),          // 23: invariant.data.v1.JsonType
+	(*MappingDiagnostic)(nil), // 24: invariant.data.v1.MappingDiagnostic
 }
 var file_invariant_data_v1_schema_proto_depIdxs = []int32{
 	7,  // 0: invariant.data.v1.SchemaBundle.datasets:type_name -> invariant.data.v1.DatasetSchema
@@ -1992,32 +2052,33 @@ var file_invariant_data_v1_schema_proto_depIdxs = []int32{
 	0,  // 3: invariant.data.v1.Field.presence:type_name -> invariant.data.v1.Presence
 	10, // 4: invariant.data.v1.Field.type:type_name -> invariant.data.v1.DataType
 	1,  // 5: invariant.data.v1.Field.synthetic_role:type_name -> invariant.data.v1.SyntheticRole
-	14, // 6: invariant.data.v1.DataType.primitive:type_name -> invariant.data.v1.PrimitiveType
-	15, // 7: invariant.data.v1.DataType.enum:type_name -> invariant.data.v1.EnumType
-	17, // 8: invariant.data.v1.DataType.struct:type_name -> invariant.data.v1.StructType
-	18, // 9: invariant.data.v1.DataType.list:type_name -> invariant.data.v1.ListType
-	19, // 10: invariant.data.v1.DataType.map:type_name -> invariant.data.v1.MapType
-	20, // 11: invariant.data.v1.DataType.timestamp:type_name -> invariant.data.v1.TimestampType
-	21, // 12: invariant.data.v1.DataType.duration:type_name -> invariant.data.v1.DurationType
-	22, // 13: invariant.data.v1.DataType.json:type_name -> invariant.data.v1.JsonType
-	11, // 14: invariant.data.v1.DataType.decimal:type_name -> invariant.data.v1.DecimalType
-	12, // 15: invariant.data.v1.DataType.uuid:type_name -> invariant.data.v1.UuidType
-	13, // 16: invariant.data.v1.DataType.fixed_bytes:type_name -> invariant.data.v1.FixedBytesType
-	2,  // 17: invariant.data.v1.PrimitiveType.kind:type_name -> invariant.data.v1.PrimitiveKind
-	16, // 18: invariant.data.v1.EnumType.values:type_name -> invariant.data.v1.EnumValue
-	9,  // 19: invariant.data.v1.StructType.fields:type_name -> invariant.data.v1.Field
-	9,  // 20: invariant.data.v1.ListType.element:type_name -> invariant.data.v1.Field
-	9,  // 21: invariant.data.v1.MapType.key:type_name -> invariant.data.v1.Field
-	9,  // 22: invariant.data.v1.MapType.value:type_name -> invariant.data.v1.Field
-	3,  // 23: invariant.data.v1.TimestampType.unit:type_name -> invariant.data.v1.TimeUnit
-	3,  // 24: invariant.data.v1.DurationType.unit:type_name -> invariant.data.v1.TimeUnit
-	4,  // 25: invariant.data.v1.JsonType.kind:type_name -> invariant.data.v1.JsonKind
-	5,  // 26: invariant.data.v1.MappingDiagnostic.compatibility:type_name -> invariant.data.v1.MappingCompatibility
-	27, // [27:27] is the sub-list for method output_type
-	27, // [27:27] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	15, // 6: invariant.data.v1.DataType.primitive:type_name -> invariant.data.v1.PrimitiveType
+	16, // 7: invariant.data.v1.DataType.enum:type_name -> invariant.data.v1.EnumType
+	18, // 8: invariant.data.v1.DataType.struct:type_name -> invariant.data.v1.StructType
+	19, // 9: invariant.data.v1.DataType.list:type_name -> invariant.data.v1.ListType
+	20, // 10: invariant.data.v1.DataType.map:type_name -> invariant.data.v1.MapType
+	21, // 11: invariant.data.v1.DataType.timestamp:type_name -> invariant.data.v1.TimestampType
+	22, // 12: invariant.data.v1.DataType.duration:type_name -> invariant.data.v1.DurationType
+	23, // 13: invariant.data.v1.DataType.json:type_name -> invariant.data.v1.JsonType
+	12, // 14: invariant.data.v1.DataType.decimal:type_name -> invariant.data.v1.DecimalType
+	13, // 15: invariant.data.v1.DataType.uuid:type_name -> invariant.data.v1.UuidType
+	14, // 16: invariant.data.v1.DataType.fixed_bytes:type_name -> invariant.data.v1.FixedBytesType
+	11, // 17: invariant.data.v1.DataType.date:type_name -> invariant.data.v1.DateType
+	2,  // 18: invariant.data.v1.PrimitiveType.kind:type_name -> invariant.data.v1.PrimitiveKind
+	17, // 19: invariant.data.v1.EnumType.values:type_name -> invariant.data.v1.EnumValue
+	9,  // 20: invariant.data.v1.StructType.fields:type_name -> invariant.data.v1.Field
+	9,  // 21: invariant.data.v1.ListType.element:type_name -> invariant.data.v1.Field
+	9,  // 22: invariant.data.v1.MapType.key:type_name -> invariant.data.v1.Field
+	9,  // 23: invariant.data.v1.MapType.value:type_name -> invariant.data.v1.Field
+	3,  // 24: invariant.data.v1.TimestampType.unit:type_name -> invariant.data.v1.TimeUnit
+	3,  // 25: invariant.data.v1.DurationType.unit:type_name -> invariant.data.v1.TimeUnit
+	4,  // 26: invariant.data.v1.JsonType.kind:type_name -> invariant.data.v1.JsonKind
+	5,  // 27: invariant.data.v1.MappingDiagnostic.compatibility:type_name -> invariant.data.v1.MappingCompatibility
+	28, // [28:28] is the sub-list for method output_type
+	28, // [28:28] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_invariant_data_v1_schema_proto_init() }
@@ -2037,6 +2098,7 @@ func file_invariant_data_v1_schema_proto_init() {
 		(*DataType_Decimal)(nil),
 		(*DataType_Uuid)(nil),
 		(*DataType_FixedBytes)(nil),
+		(*DataType_Date)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2044,7 +2106,7 @@ func file_invariant_data_v1_schema_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_invariant_data_v1_schema_proto_rawDesc), len(file_invariant_data_v1_schema_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

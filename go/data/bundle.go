@@ -24,9 +24,9 @@ func ParseSchemaBundle(encoded []byte) (*datav1.SchemaBundle, error) {
 }
 
 // MigrateSchemaBundle upgrades a supported historical mapping in memory. The
-// IR-v3/mapping-v2 to IR-v4/mapping-v3 migration preserves every stable
-// identity and tombstone. The legacy mapping cannot contain fixed-cardinality
-// lists, so ordinary lists retain fixed_length=0.
+// IR-v3/mapping-v2 and IR-v4/mapping-v3 to IR-v5/mapping-v4 migrations preserve
+// every stable identity and tombstone while rejecting constructs that could not
+// exist in the declared historical version.
 func MigrateSchemaBundle(bundle *datav1.SchemaBundle) (*datav1.SchemaBundle, error) {
 	if bundle == nil {
 		return nil, errors.New("SchemaBundle is nil")
@@ -34,7 +34,8 @@ func MigrateSchemaBundle(bundle *datav1.SchemaBundle) (*datav1.SchemaBundle, err
 	switch {
 	case bundle.GetIrVersion() == IRVersion && bundle.GetMappingVersion() == MappingVersion:
 		return bundle, nil
-	case bundle.GetIrVersion() == 3 && bundle.GetMappingVersion() == 2:
+	case (bundle.GetIrVersion() == 3 && bundle.GetMappingVersion() == 2) ||
+		(bundle.GetIrVersion() == 4 && bundle.GetMappingVersion() == 3):
 		if err := rejectUnknownFields(bundle.ProtoReflect(), "SchemaBundle", "unknown to this migrator"); err != nil {
 			return nil, fmt.Errorf("migrate SchemaBundle: %w", err)
 		}
@@ -43,7 +44,7 @@ func MigrateSchemaBundle(bundle *datav1.SchemaBundle) (*datav1.SchemaBundle, err
 				continue
 			}
 			for _, field := range dataset.GetFields() {
-				if err := validateLegacyListShape(field, field.GetName()); err != nil {
+				if err := validateLegacyFieldShape(field, field.GetName(), bundle.GetMappingVersion()); err != nil {
 					return nil, err
 				}
 			}
@@ -54,7 +55,7 @@ func MigrateSchemaBundle(bundle *datav1.SchemaBundle) (*datav1.SchemaBundle, err
 		return migrated, nil
 	default:
 		return nil, fmt.Errorf(
-			"unsupported SchemaBundle version pair ir_version=%d mapping_version=%d; expected 3/2 or %d/%d",
+			"unsupported SchemaBundle version pair ir_version=%d mapping_version=%d; expected 3/2, 4/3, or %d/%d",
 			bundle.GetIrVersion(), bundle.GetMappingVersion(), IRVersion, MappingVersion,
 		)
 	}
@@ -90,30 +91,35 @@ func ValidateSchemaBundle(bundle *datav1.SchemaBundle) error {
 	return nil
 }
 
-func validateLegacyListShape(field *datav1.Field, path string) error {
+func validateLegacyFieldShape(field *datav1.Field, path string, mappingVersion uint32) error {
 	if field == nil || field.GetType() == nil {
 		return nil
 	}
 	switch kind := field.GetType().GetKind().(type) {
+	case *datav1.DataType_Date:
+		return fmt.Errorf(
+			"SchemaBundle mapping_version %d field %q contains logical date type, which was introduced in mapping_version %d",
+			mappingVersion, path, MappingVersion,
+		)
 	case *datav1.DataType_Struct:
 		for _, child := range kind.Struct.GetFields() {
-			if err := validateLegacyListShape(child, path+"."+child.GetName()); err != nil {
+			if err := validateLegacyFieldShape(child, path+"."+child.GetName(), mappingVersion); err != nil {
 				return err
 			}
 		}
 	case *datav1.DataType_List:
-		if kind.List.GetFixedLength() != 0 {
+		if mappingVersion < 3 && kind.List.GetFixedLength() != 0 {
 			return fmt.Errorf(
-				"SchemaBundle mapping_version 2 field %q contains fixed_length %d, which was introduced in mapping_version %d",
-				path, kind.List.GetFixedLength(), MappingVersion,
+				"SchemaBundle mapping_version %d field %q contains fixed_length %d, which was introduced in mapping_version 3",
+				mappingVersion, path, kind.List.GetFixedLength(),
 			)
 		}
-		return validateLegacyListShape(kind.List.GetElement(), path+"[]")
+		return validateLegacyFieldShape(kind.List.GetElement(), path+"[]", mappingVersion)
 	case *datav1.DataType_Map:
-		if err := validateLegacyListShape(kind.Map.GetKey(), path+".key"); err != nil {
+		if err := validateLegacyFieldShape(kind.Map.GetKey(), path+".key", mappingVersion); err != nil {
 			return err
 		}
-		return validateLegacyListShape(kind.Map.GetValue(), path+".value")
+		return validateLegacyFieldShape(kind.Map.GetValue(), path+".value", mappingVersion)
 	}
 	return nil
 }

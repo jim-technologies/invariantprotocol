@@ -1,10 +1,10 @@
 use invariant::data::v1::{
-    DataType, DatasetSchema, DecimalType, Field, FixedBytesType, ListType, Presence, PrimitiveKind,
-    PrimitiveType, RetiredField, SchemaBundle, SyntheticRole, UuidType, data_type,
+    DataType, DatasetSchema, DateType, DecimalType, Field, FixedBytesType, ListType, Presence,
+    PrimitiveKind, PrimitiveType, RetiredField, SchemaBundle, SyntheticRole, UuidType, data_type,
 };
 use invariant::{
-    DataSchemaError, SCHEMA_IR_VERSION, SCHEMA_MAPPING_VERSION, migrate_schema_bundle,
-    parse_schema_bundle,
+    CloudEvent, CloudEventBatch, DataSchemaError, SCHEMA_IR_VERSION, SCHEMA_MAPPING_VERSION,
+    migrate_schema_bundle, parse_schema_bundle,
 };
 use prost::Message;
 
@@ -15,7 +15,7 @@ fn reads_shared_canonical_schema_bundle() {
 
     assert_eq!(bundle.ir_version, SCHEMA_IR_VERSION);
     assert_eq!(bundle.mapping_version, SCHEMA_MAPPING_VERSION);
-    assert_eq!((bundle.ir_version, bundle.mapping_version), (4, 3));
+    assert_eq!((bundle.ir_version, bundle.mapping_version), (5, 4));
     assert_eq!(
         bundle
             .datasets
@@ -169,7 +169,7 @@ fn migrates_exact_legacy_version_without_losing_schema_state() {
 
 #[test]
 fn migration_rejects_mixed_version_pairs_and_legacy_fixed_lists() {
-    for (ir_version, mapping_version) in [(3, 3), (4, 2)] {
+    for (ir_version, mapping_version) in [(3, 3), (4, 2), (4, 4), (5, 3)] {
         assert!(matches!(
             migrate_schema_bundle(SchemaBundle {
                 ir_version,
@@ -246,6 +246,74 @@ fn migration_rejects_mixed_version_pairs_and_legacy_fixed_lists() {
 }
 
 #[test]
+fn migrates_ir_v4_mapping_v3_and_rejects_legacy_date() {
+    let legacy_v4 = SchemaBundle {
+        ir_version: 4,
+        mapping_version: 3,
+        datasets: vec![DatasetSchema {
+            source_message: "example.v1.VectorRecord".into(),
+            name: "example_v1_vector_record".into(),
+            last_field_id: 2,
+            fields: vec![Field {
+                name: "embedding".into(),
+                stable_id: 1,
+                r#type: Some(Box::new(DataType {
+                    kind: Some(data_type::Kind::List(Box::new(ListType {
+                        element: Some(Box::new(Field {
+                            name: "element".into(),
+                            stable_id: 2,
+                            r#type: Some(Box::new(DataType {
+                                kind: Some(data_type::Kind::Primitive(PrimitiveType {
+                                    kind: PrimitiveKind::Float as i32,
+                                })),
+                                ..Default::default()
+                            })),
+                            ..Default::default()
+                        })),
+                        fixed_length: 8,
+                    }))),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let migrated = parse_schema_bundle(&legacy_v4.encode_to_vec()).expect("migrates 4/3 bundle");
+    assert_eq!(
+        (migrated.ir_version, migrated.mapping_version),
+        (SCHEMA_IR_VERSION, SCHEMA_MAPPING_VERSION)
+    );
+
+    for (ir_version, mapping_version) in [(3, 2), (4, 3)] {
+        let legacy_date = SchemaBundle {
+            ir_version,
+            mapping_version,
+            datasets: vec![DatasetSchema {
+                name: "example_v1_record".into(),
+                fields: vec![Field {
+                    name: "trade_date".into(),
+                    r#type: Some(Box::new(DataType {
+                        kind: Some(data_type::Kind::Date(DateType {})),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(matches!(
+            migrate_schema_bundle(legacy_date),
+            Err(DataSchemaError::LegacyDateType { ref path, .. })
+                if path == "example_v1_record.trade_date"
+        ));
+    }
+}
+
+#[test]
 fn round_trips_portable_refined_types_and_fixed_list_shape() {
     let refined = [
         data_type::Kind::Decimal(DecimalType {
@@ -254,6 +322,7 @@ fn round_trips_portable_refined_types_and_fixed_list_shape() {
         }),
         data_type::Kind::Uuid(UuidType {}),
         data_type::Kind::FixedBytes(FixedBytesType { byte_length: 32 }),
+        data_type::Kind::Date(DateType {}),
     ];
     let bundle = SchemaBundle {
         ir_version: SCHEMA_IR_VERSION,
@@ -326,7 +395,14 @@ fn round_trips_portable_refined_types_and_fixed_list_shape() {
             byte_length: 32
         }))
     ));
-    let Some(data_type::Kind::List(list)) = fields[3]
+    assert!(matches!(
+        fields[3]
+            .r#type
+            .as_deref()
+            .and_then(|value| value.kind.as_ref()),
+        Some(data_type::Kind::Date(DateType {}))
+    ));
+    let Some(data_type::Kind::List(list)) = fields[4]
         .r#type
         .as_deref()
         .and_then(|value| value.kind.as_ref())
@@ -342,6 +418,19 @@ fn round_trips_portable_refined_types_and_fixed_list_shape() {
         Some(data_type::Kind::Primitive(PrimitiveType { kind }))
             if *kind == PrimitiveKind::Float as i32
     ));
+
+    let event = CloudEvent {
+        id: "evt-1".into(),
+        source: "urn:test".into(),
+        spec_version: "1.0".into(),
+        r#type: "example.v1.created".into(),
+        ..Default::default()
+    };
+    let batch = CloudEventBatch {
+        events: vec![event.clone()],
+    };
+    let decoded = CloudEventBatch::decode(batch.encode_to_vec().as_slice()).expect("batch");
+    assert_eq!(decoded.events, vec![event]);
 }
 
 fn dataset<'a>(bundle: &'a SchemaBundle, source_message: &str) -> &'a invariant::DatasetSchema {

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file invariant/data/v1/schema.proto.
  */
 export const file_invariant_data_v1_schema: GenFile = /*@__PURE__*/
-  fileDesc("Ch5pbnZhcmlhbnQvZGF0YS92MS9zY2hlbWEucHJvdG8SEWludmFyaWFudC5kYXRhLnYxIpEBCgxTY2hlbWFCdW5kbGUSEgoKaXJfdmVyc2lvbhgBIAEoDRIXCg9tYXBwaW5nX3ZlcnNpb24YAiABKA0SIAoYc291cmNlX2Rlc2NyaXB0b3Jfc2hhMjU2GAMgASgMEjIKCGRhdGFzZXRzGAQgAygLMiAuaW52YXJpYW50LmRhdGEudjEuRGF0YXNldFNjaGVtYSLEAQoNRGF0YXNldFNjaGVtYRIWCg5zb3VyY2VfbWVzc2FnZRgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEigKBmZpZWxkcxgEIAMoCzIYLmludmFyaWFudC5kYXRhLnYxLkZpZWxkEhUKDWxhc3RfZmllbGRfaWQYBSABKAUSNwoOcmV0aXJlZF9maWVsZHMYBiADKAsyHy5pbnZhcmlhbnQuZGF0YS52MS5SZXRpcmVkRmllbGQidwoMUmV0aXJlZEZpZWxkEhAKCGlkZW50aXR5GAEgASgJEhEKCXN0YWJsZV9pZBgCIAEoBRIXCg9wcm90b19mdWxsX25hbWUYAyABKAkSDAoEbmFtZRgEIAEoCRIbChNzdG9yYWdlX25hbWVfc291cmNlGAUgASgJIoUDCgVGaWVsZBIXCg9wcm90b19mdWxsX25hbWUYASABKAkSGQoRcHJvdG9fbnVtYmVyX3BhdGgYAiADKA0SDAoEbmFtZRgDIAEoCRIRCglzdGFibGVfaWQYBCABKAUSLQoIcHJlc2VuY2UYBSABKA4yGy5pbnZhcmlhbnQuZGF0YS52MS5QcmVzZW5jZRIQCghudWxsYWJsZRgGIAEoCBINCgVvbmVvZhgHIAEoCRITCgtkZXNjcmlwdGlvbhgIIAEoCRIpCgR0eXBlGAkgASgLMhsuaW52YXJpYW50LmRhdGEudjEuRGF0YVR5cGUSOAoOc3ludGhldGljX3JvbGUYCiABKA4yIC5pbnZhcmlhbnQuZGF0YS52MS5TeW50aGV0aWNSb2xlEhMKC2hhc19kZWZhdWx0GAsgASgIEhgKEHByb3RvYnVmX2RlZmF1bHQYDCABKAkSEQoJanNvbl9uYW1lGA0gASgJEhsKE3N0b3JhZ2VfbmFtZV9zb3VyY2UYDiABKAkiyQQKCERhdGFUeXBlEhUKDXByb3RvYnVmX3R5cGUYASABKAkSNQoJcHJpbWl0aXZlGAIgASgLMiAuaW52YXJpYW50LmRhdGEudjEuUHJpbWl0aXZlVHlwZUgAEisKBGVudW0YAyABKAsyGy5pbnZhcmlhbnQuZGF0YS52MS5FbnVtVHlwZUgAEi8KBnN0cnVjdBgEIAEoCzIdLmludmFyaWFudC5kYXRhLnYxLlN0cnVjdFR5cGVIABIrCgRsaXN0GAUgASgLMhsuaW52YXJpYW50LmRhdGEudjEuTGlzdFR5cGVIABIpCgNtYXAYBiABKAsyGi5pbnZhcmlhbnQuZGF0YS52MS5NYXBUeXBlSAASNQoJdGltZXN0YW1wGAcgASgLMiAuaW52YXJpYW50LmRhdGEudjEuVGltZXN0YW1wVHlwZUgAEjMKCGR1cmF0aW9uGAggASgLMh8uaW52YXJpYW50LmRhdGEudjEuRHVyYXRpb25UeXBlSAASKwoEanNvbhgJIAEoCzIbLmludmFyaWFudC5kYXRhLnYxLkpzb25UeXBlSAASMQoHZGVjaW1hbBgKIAEoCzIeLmludmFyaWFudC5kYXRhLnYxLkRlY2ltYWxUeXBlSAASKwoEdXVpZBgLIAEoCzIbLmludmFyaWFudC5kYXRhLnYxLlV1aWRUeXBlSAASOAoLZml4ZWRfYnl0ZXMYDCABKAsyIS5pbnZhcmlhbnQuZGF0YS52MS5GaXhlZEJ5dGVzVHlwZUgAQgYKBGtpbmQiLwoLRGVjaW1hbFR5cGUSEQoJcHJlY2lzaW9uGAEgASgNEg0KBXNjYWxlGAIgASgNIgoKCFV1aWRUeXBlIiUKDkZpeGVkQnl0ZXNUeXBlEhMKC2J5dGVfbGVuZ3RoGAEgASgNIj8KDVByaW1pdGl2ZVR5cGUSLgoEa2luZBgBIAEoDjIgLmludmFyaWFudC5kYXRhLnYxLlByaW1pdGl2ZUtpbmQiWwoIRW51bVR5cGUSEQoJZnVsbF9uYW1lGAEgASgJEiwKBnZhbHVlcxgCIAMoCzIcLmludmFyaWFudC5kYXRhLnYxLkVudW1WYWx1ZRIOCgZjbG9zZWQYAyABKAgiPgoJRW51bVZhbHVlEgwKBG5hbWUYASABKAkSDgoGbnVtYmVyGAIgASgFEhMKC2Rlc2NyaXB0aW9uGAMgASgJIjYKClN0cnVjdFR5cGUSKAoGZmllbGRzGAEgAygLMhguaW52YXJpYW50LmRhdGEudjEuRmllbGQiSwoITGlzdFR5cGUSKQoHZWxlbWVudBgBIAEoCzIYLmludmFyaWFudC5kYXRhLnYxLkZpZWxkEhQKDGZpeGVkX2xlbmd0aBgCIAEoDSJZCgdNYXBUeXBlEiUKA2tleRgBIAEoCzIYLmludmFyaWFudC5kYXRhLnYxLkZpZWxkEicKBXZhbHVlGAIgASgLMhguaW52YXJpYW50LmRhdGEudjEuRmllbGQiTAoNVGltZXN0YW1wVHlwZRIpCgR1bml0GAEgASgOMhsuaW52YXJpYW50LmRhdGEudjEuVGltZVVuaXQSEAoIdGltZXpvbmUYAiABKAkiOQoMRHVyYXRpb25UeXBlEikKBHVuaXQYASABKA4yGy5pbnZhcmlhbnQuZGF0YS52MS5UaW1lVW5pdCI1CghKc29uVHlwZRIpCgRraW5kGAEgASgOMhsuaW52YXJpYW50LmRhdGEudjEuSnNvbktpbmQieAoRTWFwcGluZ0RpYWdub3N0aWMSEgoKZmllbGRfcGF0aBgBIAEoCRI+Cg1jb21wYXRpYmlsaXR5GAIgASgOMicuaW52YXJpYW50LmRhdGEudjEuTWFwcGluZ0NvbXBhdGliaWxpdHkSDwoHbWVzc2FnZRgDIAEoCSrDAQoIUHJlc2VuY2USGAoUUFJFU0VOQ0VfVU5TUEVDSUZJRUQQABIVChFQUkVTRU5DRV9JTVBMSUNJVBABEhUKEVBSRVNFTkNFX0VYUExJQ0lUEAISFQoRUFJFU0VOQ0VfUkVRVUlSRUQQAxISCg5QUkVTRU5DRV9PTkVPRhAEEhUKEVBSRVNFTkNFX1JFUEVBVEVEEAUSEAoMUFJFU0VOQ0VfTUFQEAYSGwoXUFJFU0VOQ0VfTk9UX0FQUExJQ0FCTEUQByqqAQoNU3ludGhldGljUm9sZRIeChpTWU5USEVUSUNfUk9MRV9VTlNQRUNJRklFRBAAEh4KGlNZTlRIRVRJQ19ST0xFX1BST1RPX0ZJRUxEEAESHwobU1lOVEhFVElDX1JPTEVfTElTVF9FTEVNRU5UEAISGgoWU1lOVEhFVElDX1JPTEVfTUFQX0tFWRADEhwKGFNZTlRIRVRJQ19ST0xFX01BUF9WQUxVRRAEKsQDCg1QcmltaXRpdmVLaW5kEh4KGlBSSU1JVElWRV9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVUFJJTUlUSVZFX0tJTkRfRE9VQkxFEAESGAoUUFJJTUlUSVZFX0tJTkRfRkxPQVQQAhIYChRQUklNSVRJVkVfS0lORF9JTlQ2NBADEhkKFVBSSU1JVElWRV9LSU5EX1VJTlQ2NBAEEhgKFFBSSU1JVElWRV9LSU5EX0lOVDMyEAUSGgoWUFJJTUlUSVZFX0tJTkRfRklYRUQ2NBAGEhoKFlBSSU1JVElWRV9LSU5EX0ZJWEVEMzIQBxIXChNQUklNSVRJVkVfS0lORF9CT09MEAgSGQoVUFJJTUlUSVZFX0tJTkRfU1RSSU5HEAkSGAoUUFJJTUlUSVZFX0tJTkRfQllURVMQChIZChVQUklNSVRJVkVfS0lORF9VSU5UMzIQCxIbChdQUklNSVRJVkVfS0lORF9TRklYRUQzMhAMEhsKF1BSSU1JVElWRV9LSU5EX1NGSVhFRDY0EA0SGQoVUFJJTUlUSVZFX0tJTkRfU0lOVDMyEA4SGQoVUFJJTUlUSVZFX0tJTkRfU0lOVDY0EA8qPwoIVGltZVVuaXQSGQoVVElNRV9VTklUX1VOU1BFQ0lGSUVEEAASGAoUVElNRV9VTklUX05BTk9TRUNPTkQQASp9CghKc29uS2luZBIZChVKU09OX0tJTkRfVU5TUEVDSUZJRUQQABIRCg1KU09OX0tJTkRfQU5ZEAESFAoQSlNPTl9LSU5EX1NUUlVDVBACEhMKD0pTT05fS0lORF9WQUxVRRADEhgKFEpTT05fS0lORF9MSVNUX1ZBTFVFEAQquQIKFE1hcHBpbmdDb21wYXRpYmlsaXR5EiUKIU1BUFBJTkdfQ09NUEFUSUJJTElUWV9VTlNQRUNJRklFRBAAEiIKHk1BUFBJTkdfQ09NUEFUSUJJTElUWV9MT1NTTEVTUxABEicKI01BUFBJTkdfQ09NUEFUSUJJTElUWV9SQU5HRV9XSURFTkVEEAISKwonTUFQUElOR19DT01QQVRJQklMSVRZX1BSRUNJU0lPTl9SRURVQ0VEEAMSMAosTUFQUElOR19DT01QQVRJQklMSVRZX1JFUFJFU0VOVEFUSU9OX0NIQU5HRUQQBBIlCiFNQVBQSU5HX0NPTVBBVElCSUxJVFlfVU5TVVBQT1JURUQQBRInCiNNQVBQSU5HX0NPTVBBVElCSUxJVFlfUkFOR0VfUkVEVUNFRBAGQk9aTWdpdGh1Yi5jb20vamltLXRlY2hub2xvZ2llcy9pbnZhcmlhbnRwcm90b2NvbC9nby9nZW4vaW52YXJpYW50L2RhdGEvdjE7ZGF0YXYxYgZwcm90bzM");
+  fileDesc("Ch5pbnZhcmlhbnQvZGF0YS92MS9zY2hlbWEucHJvdG8SEWludmFyaWFudC5kYXRhLnYxIpEBCgxTY2hlbWFCdW5kbGUSEgoKaXJfdmVyc2lvbhgBIAEoDRIXCg9tYXBwaW5nX3ZlcnNpb24YAiABKA0SIAoYc291cmNlX2Rlc2NyaXB0b3Jfc2hhMjU2GAMgASgMEjIKCGRhdGFzZXRzGAQgAygLMiAuaW52YXJpYW50LmRhdGEudjEuRGF0YXNldFNjaGVtYSLEAQoNRGF0YXNldFNjaGVtYRIWCg5zb3VyY2VfbWVzc2FnZRgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEigKBmZpZWxkcxgEIAMoCzIYLmludmFyaWFudC5kYXRhLnYxLkZpZWxkEhUKDWxhc3RfZmllbGRfaWQYBSABKAUSNwoOcmV0aXJlZF9maWVsZHMYBiADKAsyHy5pbnZhcmlhbnQuZGF0YS52MS5SZXRpcmVkRmllbGQidwoMUmV0aXJlZEZpZWxkEhAKCGlkZW50aXR5GAEgASgJEhEKCXN0YWJsZV9pZBgCIAEoBRIXCg9wcm90b19mdWxsX25hbWUYAyABKAkSDAoEbmFtZRgEIAEoCRIbChNzdG9yYWdlX25hbWVfc291cmNlGAUgASgJIoUDCgVGaWVsZBIXCg9wcm90b19mdWxsX25hbWUYASABKAkSGQoRcHJvdG9fbnVtYmVyX3BhdGgYAiADKA0SDAoEbmFtZRgDIAEoCRIRCglzdGFibGVfaWQYBCABKAUSLQoIcHJlc2VuY2UYBSABKA4yGy5pbnZhcmlhbnQuZGF0YS52MS5QcmVzZW5jZRIQCghudWxsYWJsZRgGIAEoCBINCgVvbmVvZhgHIAEoCRITCgtkZXNjcmlwdGlvbhgIIAEoCRIpCgR0eXBlGAkgASgLMhsuaW52YXJpYW50LmRhdGEudjEuRGF0YVR5cGUSOAoOc3ludGhldGljX3JvbGUYCiABKA4yIC5pbnZhcmlhbnQuZGF0YS52MS5TeW50aGV0aWNSb2xlEhMKC2hhc19kZWZhdWx0GAsgASgIEhgKEHByb3RvYnVmX2RlZmF1bHQYDCABKAkSEQoJanNvbl9uYW1lGA0gASgJEhsKE3N0b3JhZ2VfbmFtZV9zb3VyY2UYDiABKAki9gQKCERhdGFUeXBlEhUKDXByb3RvYnVmX3R5cGUYASABKAkSNQoJcHJpbWl0aXZlGAIgASgLMiAuaW52YXJpYW50LmRhdGEudjEuUHJpbWl0aXZlVHlwZUgAEisKBGVudW0YAyABKAsyGy5pbnZhcmlhbnQuZGF0YS52MS5FbnVtVHlwZUgAEi8KBnN0cnVjdBgEIAEoCzIdLmludmFyaWFudC5kYXRhLnYxLlN0cnVjdFR5cGVIABIrCgRsaXN0GAUgASgLMhsuaW52YXJpYW50LmRhdGEudjEuTGlzdFR5cGVIABIpCgNtYXAYBiABKAsyGi5pbnZhcmlhbnQuZGF0YS52MS5NYXBUeXBlSAASNQoJdGltZXN0YW1wGAcgASgLMiAuaW52YXJpYW50LmRhdGEudjEuVGltZXN0YW1wVHlwZUgAEjMKCGR1cmF0aW9uGAggASgLMh8uaW52YXJpYW50LmRhdGEudjEuRHVyYXRpb25UeXBlSAASKwoEanNvbhgJIAEoCzIbLmludmFyaWFudC5kYXRhLnYxLkpzb25UeXBlSAASMQoHZGVjaW1hbBgKIAEoCzIeLmludmFyaWFudC5kYXRhLnYxLkRlY2ltYWxUeXBlSAASKwoEdXVpZBgLIAEoCzIbLmludmFyaWFudC5kYXRhLnYxLlV1aWRUeXBlSAASOAoLZml4ZWRfYnl0ZXMYDCABKAsyIS5pbnZhcmlhbnQuZGF0YS52MS5GaXhlZEJ5dGVzVHlwZUgAEisKBGRhdGUYDSABKAsyGy5pbnZhcmlhbnQuZGF0YS52MS5EYXRlVHlwZUgAQgYKBGtpbmQiCgoIRGF0ZVR5cGUiLwoLRGVjaW1hbFR5cGUSEQoJcHJlY2lzaW9uGAEgASgNEg0KBXNjYWxlGAIgASgNIgoKCFV1aWRUeXBlIiUKDkZpeGVkQnl0ZXNUeXBlEhMKC2J5dGVfbGVuZ3RoGAEgASgNIj8KDVByaW1pdGl2ZVR5cGUSLgoEa2luZBgBIAEoDjIgLmludmFyaWFudC5kYXRhLnYxLlByaW1pdGl2ZUtpbmQiWwoIRW51bVR5cGUSEQoJZnVsbF9uYW1lGAEgASgJEiwKBnZhbHVlcxgCIAMoCzIcLmludmFyaWFudC5kYXRhLnYxLkVudW1WYWx1ZRIOCgZjbG9zZWQYAyABKAgiPgoJRW51bVZhbHVlEgwKBG5hbWUYASABKAkSDgoGbnVtYmVyGAIgASgFEhMKC2Rlc2NyaXB0aW9uGAMgASgJIjYKClN0cnVjdFR5cGUSKAoGZmllbGRzGAEgAygLMhguaW52YXJpYW50LmRhdGEudjEuRmllbGQiSwoITGlzdFR5cGUSKQoHZWxlbWVudBgBIAEoCzIYLmludmFyaWFudC5kYXRhLnYxLkZpZWxkEhQKDGZpeGVkX2xlbmd0aBgCIAEoDSJZCgdNYXBUeXBlEiUKA2tleRgBIAEoCzIYLmludmFyaWFudC5kYXRhLnYxLkZpZWxkEicKBXZhbHVlGAIgASgLMhguaW52YXJpYW50LmRhdGEudjEuRmllbGQiTAoNVGltZXN0YW1wVHlwZRIpCgR1bml0GAEgASgOMhsuaW52YXJpYW50LmRhdGEudjEuVGltZVVuaXQSEAoIdGltZXpvbmUYAiABKAkiOQoMRHVyYXRpb25UeXBlEikKBHVuaXQYASABKA4yGy5pbnZhcmlhbnQuZGF0YS52MS5UaW1lVW5pdCI1CghKc29uVHlwZRIpCgRraW5kGAEgASgOMhsuaW52YXJpYW50LmRhdGEudjEuSnNvbktpbmQieAoRTWFwcGluZ0RpYWdub3N0aWMSEgoKZmllbGRfcGF0aBgBIAEoCRI+Cg1jb21wYXRpYmlsaXR5GAIgASgOMicuaW52YXJpYW50LmRhdGEudjEuTWFwcGluZ0NvbXBhdGliaWxpdHkSDwoHbWVzc2FnZRgDIAEoCSrDAQoIUHJlc2VuY2USGAoUUFJFU0VOQ0VfVU5TUEVDSUZJRUQQABIVChFQUkVTRU5DRV9JTVBMSUNJVBABEhUKEVBSRVNFTkNFX0VYUExJQ0lUEAISFQoRUFJFU0VOQ0VfUkVRVUlSRUQQAxISCg5QUkVTRU5DRV9PTkVPRhAEEhUKEVBSRVNFTkNFX1JFUEVBVEVEEAUSEAoMUFJFU0VOQ0VfTUFQEAYSGwoXUFJFU0VOQ0VfTk9UX0FQUExJQ0FCTEUQByqqAQoNU3ludGhldGljUm9sZRIeChpTWU5USEVUSUNfUk9MRV9VTlNQRUNJRklFRBAAEh4KGlNZTlRIRVRJQ19ST0xFX1BST1RPX0ZJRUxEEAESHwobU1lOVEhFVElDX1JPTEVfTElTVF9FTEVNRU5UEAISGgoWU1lOVEhFVElDX1JPTEVfTUFQX0tFWRADEhwKGFNZTlRIRVRJQ19ST0xFX01BUF9WQUxVRRAEKsQDCg1QcmltaXRpdmVLaW5kEh4KGlBSSU1JVElWRV9LSU5EX1VOU1BFQ0lGSUVEEAASGQoVUFJJTUlUSVZFX0tJTkRfRE9VQkxFEAESGAoUUFJJTUlUSVZFX0tJTkRfRkxPQVQQAhIYChRQUklNSVRJVkVfS0lORF9JTlQ2NBADEhkKFVBSSU1JVElWRV9LSU5EX1VJTlQ2NBAEEhgKFFBSSU1JVElWRV9LSU5EX0lOVDMyEAUSGgoWUFJJTUlUSVZFX0tJTkRfRklYRUQ2NBAGEhoKFlBSSU1JVElWRV9LSU5EX0ZJWEVEMzIQBxIXChNQUklNSVRJVkVfS0lORF9CT09MEAgSGQoVUFJJTUlUSVZFX0tJTkRfU1RSSU5HEAkSGAoUUFJJTUlUSVZFX0tJTkRfQllURVMQChIZChVQUklNSVRJVkVfS0lORF9VSU5UMzIQCxIbChdQUklNSVRJVkVfS0lORF9TRklYRUQzMhAMEhsKF1BSSU1JVElWRV9LSU5EX1NGSVhFRDY0EA0SGQoVUFJJTUlUSVZFX0tJTkRfU0lOVDMyEA4SGQoVUFJJTUlUSVZFX0tJTkRfU0lOVDY0EA8qPwoIVGltZVVuaXQSGQoVVElNRV9VTklUX1VOU1BFQ0lGSUVEEAASGAoUVElNRV9VTklUX05BTk9TRUNPTkQQASp9CghKc29uS2luZBIZChVKU09OX0tJTkRfVU5TUEVDSUZJRUQQABIRCg1KU09OX0tJTkRfQU5ZEAESFAoQSlNPTl9LSU5EX1NUUlVDVBACEhMKD0pTT05fS0lORF9WQUxVRRADEhgKFEpTT05fS0lORF9MSVNUX1ZBTFVFEAQquQIKFE1hcHBpbmdDb21wYXRpYmlsaXR5EiUKIU1BUFBJTkdfQ09NUEFUSUJJTElUWV9VTlNQRUNJRklFRBAAEiIKHk1BUFBJTkdfQ09NUEFUSUJJTElUWV9MT1NTTEVTUxABEicKI01BUFBJTkdfQ09NUEFUSUJJTElUWV9SQU5HRV9XSURFTkVEEAISKwonTUFQUElOR19DT01QQVRJQklMSVRZX1BSRUNJU0lPTl9SRURVQ0VEEAMSMAosTUFQUElOR19DT01QQVRJQklMSVRZX1JFUFJFU0VOVEFUSU9OX0NIQU5HRUQQBBIlCiFNQVBQSU5HX0NPTVBBVElCSUxJVFlfVU5TVVBQT1JURUQQBRInCiNNQVBQSU5HX0NPTVBBVElCSUxJVFlfUkFOR0VfUkVEVUNFRBAGQk9aTWdpdGh1Yi5jb20vamltLXRlY2hub2xvZ2llcy9pbnZhcmlhbnRwcm90b2NvbC9nby9nZW4vaW52YXJpYW50L2RhdGEvdjE7ZGF0YXYxYgZwcm90bzM");
 
 /**
  * SchemaBundle is the generated, language-neutral data contract for one
@@ -391,6 +391,14 @@ export type DataType = Message<"invariant.data.v1.DataType"> & {
      */
     value: FixedBytesType;
     case: "fixedBytes";
+  } | {
+    /**
+     * A proleptic Gregorian calendar date without time of day or timezone.
+     *
+     * @generated from field: invariant.data.v1.DateType date = 13;
+     */
+    value: DateType;
+    case: "date";
   } | { case: undefined; value?: undefined };
 };
 
@@ -400,6 +408,23 @@ export type DataType = Message<"invariant.data.v1.DataType"> & {
  */
 export const DataTypeSchema: GenMessage<DataType> = /*@__PURE__*/
   messageDesc(file_invariant_data_v1_schema, 4);
+
+/**
+ * DateType represents a proleptic Gregorian calendar date (year, month, day)
+ * without a time of day or timezone. It is carried as either canonical
+ * ISO 8601 text (YYYY-MM-DD) or google.type.Date.
+ *
+ * @generated from message invariant.data.v1.DateType
+ */
+export type DateType = Message<"invariant.data.v1.DateType"> & {
+};
+
+/**
+ * Describes the message invariant.data.v1.DateType.
+ * Use `create(DateTypeSchema)` to create a new message.
+ */
+export const DateTypeSchema: GenMessage<DateType> = /*@__PURE__*/
+  messageDesc(file_invariant_data_v1_schema, 5);
 
 /**
  * DecimalType refines a protobuf string into a portable fixed-precision
@@ -430,7 +455,7 @@ export type DecimalType = Message<"invariant.data.v1.DecimalType"> & {
  * Use `create(DecimalTypeSchema)` to create a new message.
  */
 export const DecimalTypeSchema: GenMessage<DecimalType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 5);
+  messageDesc(file_invariant_data_v1_schema, 6);
 
 /**
  * UuidType refines a protobuf string containing canonical RFC 9562 text.
@@ -445,7 +470,7 @@ export type UuidType = Message<"invariant.data.v1.UuidType"> & {
  * Use `create(UuidTypeSchema)` to create a new message.
  */
 export const UuidTypeSchema: GenMessage<UuidType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 6);
+  messageDesc(file_invariant_data_v1_schema, 7);
 
 /**
  * FixedBytesType refines protobuf bytes to an exact, non-zero byte width.
@@ -466,7 +491,7 @@ export type FixedBytesType = Message<"invariant.data.v1.FixedBytesType"> & {
  * Use `create(FixedBytesTypeSchema)` to create a new message.
  */
 export const FixedBytesTypeSchema: GenMessage<FixedBytesType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 7);
+  messageDesc(file_invariant_data_v1_schema, 8);
 
 /**
  * PrimitiveType retains the exact protobuf scalar kind. Wire encodings that
@@ -488,7 +513,7 @@ export type PrimitiveType = Message<"invariant.data.v1.PrimitiveType"> & {
  * Use `create(PrimitiveTypeSchema)` to create a new message.
  */
 export const PrimitiveTypeSchema: GenMessage<PrimitiveType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 8);
+  messageDesc(file_invariant_data_v1_schema, 9);
 
 /**
  * EnumType preserves enum numbers, names, aliases, and openness.
@@ -523,7 +548,7 @@ export type EnumType = Message<"invariant.data.v1.EnumType"> & {
  * Use `create(EnumTypeSchema)` to create a new message.
  */
 export const EnumTypeSchema: GenMessage<EnumType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 9);
+  messageDesc(file_invariant_data_v1_schema, 10);
 
 /**
  * EnumValue is one declared protobuf enum symbol.
@@ -558,7 +583,7 @@ export type EnumValue = Message<"invariant.data.v1.EnumValue"> & {
  * Use `create(EnumValueSchema)` to create a new message.
  */
 export const EnumValueSchema: GenMessage<EnumValue> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 10);
+  messageDesc(file_invariant_data_v1_schema, 11);
 
 /**
  * StructType is an ordered collection of nested protobuf fields.
@@ -579,7 +604,7 @@ export type StructType = Message<"invariant.data.v1.StructType"> & {
  * Use `create(StructTypeSchema)` to create a new message.
  */
 export const StructTypeSchema: GenMessage<StructType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 11);
+  messageDesc(file_invariant_data_v1_schema, 12);
 
 /**
  * ListType represents a protobuf repeated field.
@@ -608,7 +633,7 @@ export type ListType = Message<"invariant.data.v1.ListType"> & {
  * Use `create(ListTypeSchema)` to create a new message.
  */
 export const ListTypeSchema: GenMessage<ListType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 12);
+  messageDesc(file_invariant_data_v1_schema, 13);
 
 /**
  * MapType represents a protobuf map while retaining key and value types.
@@ -636,7 +661,7 @@ export type MapType = Message<"invariant.data.v1.MapType"> & {
  * Use `create(MapTypeSchema)` to create a new message.
  */
 export const MapTypeSchema: GenMessage<MapType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 13);
+  messageDesc(file_invariant_data_v1_schema, 14);
 
 /**
  * TimestampType preserves protobuf nanosecond precision and UTC semantics.
@@ -664,7 +689,7 @@ export type TimestampType = Message<"invariant.data.v1.TimestampType"> & {
  * Use `create(TimestampTypeSchema)` to create a new message.
  */
 export const TimestampTypeSchema: GenMessage<TimestampType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 14);
+  messageDesc(file_invariant_data_v1_schema, 15);
 
 /**
  * DurationType preserves protobuf signed nanosecond duration semantics.
@@ -685,7 +710,7 @@ export type DurationType = Message<"invariant.data.v1.DurationType"> & {
  * Use `create(DurationTypeSchema)` to create a new message.
  */
 export const DurationTypeSchema: GenMessage<DurationType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 15);
+  messageDesc(file_invariant_data_v1_schema, 16);
 
 /**
  * JsonType identifies protobuf well-known values whose dynamic structure is
@@ -707,7 +732,7 @@ export type JsonType = Message<"invariant.data.v1.JsonType"> & {
  * Use `create(JsonTypeSchema)` to create a new message.
  */
 export const JsonTypeSchema: GenMessage<JsonType> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 16);
+  messageDesc(file_invariant_data_v1_schema, 17);
 
 /**
  * MappingDiagnostic makes target-specific widening or representation changes
@@ -743,7 +768,7 @@ export type MappingDiagnostic = Message<"invariant.data.v1.MappingDiagnostic"> &
  * Use `create(MappingDiagnosticSchema)` to create a new message.
  */
 export const MappingDiagnosticSchema: GenMessage<MappingDiagnostic> = /*@__PURE__*/
-  messageDesc(file_invariant_data_v1_schema, 17);
+  messageDesc(file_invariant_data_v1_schema, 18);
 
 /**
  * Presence records protobuf semantics that nullability alone cannot express.

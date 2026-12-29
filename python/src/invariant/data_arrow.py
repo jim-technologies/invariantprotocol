@@ -6,6 +6,7 @@ not require the optional ``data`` dependency.
 
 from __future__ import annotations
 
+import datetime
 import json
 import re
 from collections.abc import Iterable
@@ -24,6 +25,7 @@ from invariant.gen.invariant.data.v1.schema_pb2 import (
     DataType,
     Field,
     MappingDiagnostic,
+    SchemaBundle,
 )
 
 if TYPE_CHECKING:
@@ -213,6 +215,52 @@ def _record_batch(
     return pa.RecordBatch.from_arrays(columns, schema=schema)
 
 
+def polars_schema(
+    bundle: SchemaBundle | DatasetSchema,
+    dataset_name: str | None = None,
+) -> Any:
+    """Derive a Polars ``Schema`` directly from :func:`arrow_schema`.
+
+    Imports ``polars`` and ``pyarrow`` lazily only when called so neither
+    dependency is required by callers that do not use Polars. Accepts either
+    ``(bundle, dataset_name)`` (matching ``source_message`` or unique storage
+    ``name``) or a single :class:`DatasetSchema`.
+    """
+    if isinstance(bundle, DatasetSchema):
+        if dataset_name is not None and dataset_name not in {bundle.source_message, bundle.name}:
+            raise ValueError(
+                f"polars: dataset {bundle.source_message!r} does not match requested name {dataset_name!r}"
+            )
+        dataset = bundle
+    elif isinstance(bundle, SchemaBundle):
+        if dataset_name is None:
+            if len(bundle.datasets) != 1:
+                raise ValueError(
+                    "polars: dataset_name is required when SchemaBundle does not contain exactly one dataset"
+                )
+            dataset = bundle.datasets[0]
+        else:
+            resolved = next(
+                (item for item in bundle.datasets if item.source_message == dataset_name),
+                None,
+            )
+            if resolved is None:
+                by_name = [item for item in bundle.datasets if item.name == dataset_name]
+                if len(by_name) == 1:
+                    resolved = by_name[0]
+            if resolved is None:
+                raise ValueError(f"polars: dataset {dataset_name!r} not found in SchemaBundle")
+            dataset = resolved
+    else:
+        raise TypeError("polars: bundle must be a SchemaBundle or DatasetSchema")
+
+    pl = _polars()
+    pa_schema, _ = arrow_schema(dataset)
+    if len(pa_schema) == 0:
+        return pl.Schema()
+    return pl.from_arrow(pa_schema.empty_table()).schema
+
+
 def _pyarrow() -> Any:
     try:
         return import_module("pyarrow")
@@ -222,6 +270,18 @@ def _pyarrow() -> Any:
         raise ModuleNotFoundError(
             "Apache Arrow support requires the optional data dependency; "
             "install invariant-protocol with its 'data' extra"
+        ) from error
+
+
+def _polars() -> Any:
+    try:
+        return import_module("polars")
+    except ModuleNotFoundError as error:
+        if error.name != "polars":
+            raise
+        raise ModuleNotFoundError(
+            "Polars schema conversion requires the optional 'polars' package; "
+            "install polars alongside pyarrow to use polars_schema()"
         ) from error
 
 
@@ -472,6 +532,20 @@ def _map_type(
             schema_pb2.MAPPING_COMPATIBILITY_LOSSLESS,
             f"exact-width protobuf bytes map losslessly to Arrow {mapped}",
         )
+    if kind == "date":
+        if data_type.protobuf_type == "google.type.Date":
+            return (
+                pa.date32(),
+                [],
+                schema_pb2.MAPPING_COMPATIBILITY_RANGE_REDUCED,
+                "google.type.Date is decoded into Arrow date32[day]; partial dates with zero year, month, or day are not representable",
+            )
+        return (
+            pa.date32(),
+            [],
+            schema_pb2.MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED,
+            "canonical ISO 8601 date text is decoded into Arrow date32[day]; calendar date values are preserved but the physical representation changes",
+        )
     raise ValueError(f"arrow: field {path!r} has an unspecified logical type")
 
 
@@ -681,6 +755,8 @@ def _validate_field_refinement(
         expected.uuid.SetInParent()
     elif kind == "fixed_bytes":
         expected.fixed_bytes.byte_length = data_type.fixed_bytes.byte_length
+    elif kind == "date" and not data_type.protobuf_type:
+        expected.date.SetInParent()
 
     expected_present = bool(expected.ListFields())
     actual_present = actual.options.HasExtension(annotations_pb2.field)  # type: ignore[arg-type]
@@ -745,7 +821,7 @@ def _validate_value_type(
     primitive_kind = _PRIMITIVE_KINDS.get(actual.type)
     if primitive_kind is not None:
         logical_kind = logical.WhichOneof("kind")
-        if logical_kind in {"decimal", "uuid"}:
+        if logical_kind in {"decimal", "uuid", "date"}:
             if actual.type != protobuf_descriptor.FieldDescriptor.TYPE_STRING or logical.protobuf_type:
                 _descriptor_mismatch(path, f"logical {logical_kind} requires a protobuf string carrier")
             return
@@ -805,6 +881,11 @@ def _validate_value_type(
             or logical.duration.unit != schema_pb2.TIME_UNIT_NANOSECOND
         ):
             _descriptor_mismatch(path, "protobuf Duration does not match the SchemaBundle")
+        return
+    if full_name == "google.type.Date":
+        if logical.WhichOneof("kind") != "date" or logical.protobuf_type != full_name:
+            _descriptor_mismatch(path, "protobuf google.type.Date does not match the SchemaBundle")
+        _validate_google_date_descriptor(message, path)
         return
     json_kind = _JSON_KINDS.get(full_name)
     if json_kind is not None:
@@ -975,7 +1056,50 @@ def _convert_value(value: Any, data_type: DataType, path: str, source: str) -> A
                 f"arrow: fixed-bytes field {path!r} has length {len(value)}; expected exactly {byte_length} bytes"
             )
         return value
+    if kind == "date":
+        return _date_value(value, data_type, path)
     raise ValueError(f"arrow: field {path!r} has an unspecified logical type")
+
+
+def _validate_google_date_descriptor(message: Any, path: str) -> None:
+    expected = ((1, "year"), (2, "month"), (3, "day"))
+    if len(message.fields) != len(expected):
+        _descriptor_mismatch(path, "google.type.Date must declare exactly year, month, and day fields")
+    for number, name in expected:
+        field = message.fields_by_number.get(number)
+        if (
+            field is None
+            or field.name != name
+            or field.type != protobuf_descriptor.FieldDescriptor.TYPE_INT32
+            or field.is_repeated
+        ):
+            _descriptor_mismatch(path, f"google.type.Date field {number} must be singular int32 {name!r}")
+
+
+def _date_value(value: Any, data_type: DataType, path: str) -> datetime.date:
+    if data_type.protobuf_type == "google.type.Date":
+        if not isinstance(value, Message):
+            raise TypeError(f"arrow: date field {path!r} is not a protobuf message")
+        year, month, day = int(value.year), int(value.month), int(value.day)  # type: ignore[attr-defined]
+        if year < 1 or year > 9999 or month < 1 or month > 12 or day < 1 or day > 31:
+            raise ValueError(
+                f"arrow: google.type.Date field {path!r} ({year:04d}-{month:02d}-{day:02d}) "
+                "must be a complete calendar date with non-zero year, month, and day"
+            )
+        try:
+            return datetime.date(year, month, day)
+        except ValueError as error:
+            raise ValueError(f"arrow: google.type.Date field {path!r} is not a valid calendar date: {error}") from error
+
+    if not isinstance(value, str):
+        raise TypeError(f"arrow: date field {path!r} is not protobuf text")
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:
+        raise ValueError(f"arrow: date field {path!r} is not canonical ISO 8601 date text (YYYY-MM-DD)")
+    year, month, day = int(value[0:4]), int(value[5:7]), int(value[8:10])
+    try:
+        return datetime.date(year, month, day)
+    except ValueError as error:
+        raise ValueError(f"arrow: date field {path!r} is not a valid calendar date: {error}") from error
 
 
 def _decimal_parameters(data_type: DataType, path: str) -> tuple[int, int]:
@@ -1081,4 +1205,4 @@ def _logical_type_name(data_type: DataType) -> str:
     return kind or "unspecified"
 
 
-__all__ = ["arrow_record_batch_reader", "arrow_schema", "arrow_table"]
+__all__ = ["arrow_record_batch_reader", "arrow_schema", "arrow_table", "polars_schema"]

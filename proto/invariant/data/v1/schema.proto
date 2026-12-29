@@ -202,8 +202,16 @@ message DataType {
 
     // An exact-width binary value carried as protobuf bytes.
     FixedBytesType fixed_bytes = 12;
+
+    // A proleptic Gregorian calendar date without time of day or timezone.
+    DateType date = 13;
   }
 }
+
+// DateType represents a proleptic Gregorian calendar date (year, month, day)
+// without a time of day or timezone. It is carried as either canonical
+// ISO 8601 text (YYYY-MM-DD) or google.type.Date.
+message DateType {}
 
 // DecimalType refines a protobuf string into a portable fixed-precision
 // decimal. Precision is capped at 38 so Arrow Decimal128, Parquet, Iceberg,

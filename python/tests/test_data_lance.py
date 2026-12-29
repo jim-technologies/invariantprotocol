@@ -292,12 +292,14 @@ async def test_lancedb_round_trips_refined_decimal_uuid_and_fixed_bytes(tmp_path
                 record_id="550e8400-e29b-41d4-a716-446655440000",
                 digest=b"0123456789abcdefghijklmn",
                 external_id="external-1",
+                effective_date="2026-04-15",
             )
         ],
     )
     assert data.schema.field("amount").type == pa.decimal128(18, 4)
     assert data.schema.field("record_id").type == pa.uuid()
     assert data.schema.field("digest").type == pa.binary(24)
+    assert data.schema.field("effective_date").type == pa.date32()
 
     database = await lancedb.connect_async(tmp_path)
     table = await database.create_table("refined", data=data)

@@ -1,4 +1,4 @@
-from invariant.data_arrow import arrow_record_batch_reader, arrow_schema, arrow_table
+from invariant.data_arrow import arrow_record_batch_reader, arrow_schema, arrow_table, polars_schema
 from invariant.data_schema import (
     SCHEMA_IR_VERSION,
     SCHEMA_MAPPING_VERSION,
@@ -11,6 +11,7 @@ from invariant.data_schema import (
     validate_schema_bundle,
 )
 from invariant.errors import InvariantError
+from invariant.gen.io.cloudevents.v1.cloudevents_pb2 import CloudEvent, CloudEventBatch
 from invariant.http_client import validate_http_base_url
 from invariant.http_types import (
     ASGIApp,
@@ -83,6 +84,8 @@ __all__ = [
     "ASGIScope",
     "ASGISend",
     "ChannelOptions",
+    "CloudEvent",
+    "CloudEventBatch",
     "DatasetSchema",
     "HTTPAuth",
     "HTTPContextFactory",
@@ -125,6 +128,7 @@ __all__ = [
     "mcp_dispatch",
     "migrate_schema_bundle",
     "parse_schema_bundle",
+    "polars_schema",
     "serialize_schema_bundle",
     "validate_http_base_url",
     "validate_schema_bundle",

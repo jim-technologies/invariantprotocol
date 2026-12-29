@@ -129,9 +129,12 @@ Field options express only semantics that every supported target can carry
 exactly or diagnose explicitly:
 
 - `decimal`: `string` carrier, precision 1–38, scale no greater than precision;
-- `uuid`: `string` carrier containing canonical UUID text; and
+- `uuid`: `string` carrier containing canonical UUID text;
 - `fixed_bytes`: `bytes` carrier with a non-zero width no greater than
-  2,147,483,647; and
+  2,147,483,647;
+- `date`: `string` carrier containing canonical ISO 8601 calendar date text
+  (`YYYY-MM-DD`, years `0001`–`9999`), or `google.type.Date` without a field
+  option; and
 - `fixed_list`: non-map repeated `float` or `double` carrier with an exact
   element count from 1 through 2,147,483,647.
 
@@ -157,12 +160,13 @@ required.
 
 ## SchemaBundle versioning
 
-IR version 4 adds fixed cardinality to the portable `ListType`; mapping version
-3 defines its target behavior. It retains v3's exact protobuf source
-provenance, active stable IDs, and permanent tombstones. Go, Python, Rust, and
-TypeScript readers automatically migrate the exact historical
-IR-v3/mapping-v2 pair in memory. Unknown fields, an impossible legacy
-`fixed_length`, any other version pair, and all future versions fail closed.
+IR version 5 adds portable logical calendar dates (`DateType`) to `DataType`;
+mapping version 4 defines their target mappings. It retains earlier exact
+protobuf source provenance, active stable IDs, and permanent tombstones. Go,
+Python, Rust, and TypeScript readers automatically migrate the exact historical
+IR-v3/mapping-v2 and IR-v4/mapping-v3 pairs in memory. Unknown fields,
+constructs introduced in a newer mapping version (`fixed_length` in v2 or
+`date` in v2/v3), any other version pair, and all future versions fail closed.
 The build-time CLI rewrites a supported bundle deterministically:
 
 ```bash
@@ -206,12 +210,13 @@ checks where the target can enforce it.
 | repeated field | list | list | `jsonb` | `Array(T)` |
 | fixed `float`/`double` list | `FixedSizeList<T>[N]` / physical `LIST` | optional unconstrained list, no default | `jsonb` plus exact top-level cardinality check | `Array(T)` plus exact length check |
 | map | typed map | typed map | `jsonb` | `Map(K,V)` plus unique-key check |
-| `Timestamp` | UTC nanoseconds | `timestamptz_ns` | `timestamptz` (microseconds) | `DateTime64(9,'UTC')` |
+| `Timestamp` | UTC nanoseconds | `timestamptz_ns` (v3) / `timestamptz` (v2) | `timestamptz` (microseconds) | `DateTime64(9,'UTC')` |
 | `Duration` | duration/int64 nanoseconds | long nanoseconds | bigint nanoseconds | `Int64` nanoseconds |
 | `Any`, `Struct`, `Value`, `ListValue` | JSON representation | string JSON | `jsonb` | ProtoJSON `String` |
 | annotated decimal text | `decimal128` / `DECIMAL` | `decimal` | `numeric` | `Decimal(P,S)` |
 | annotated canonical UUID text | `arrow.uuid` / `UUID` | `uuid` | `uuid` | `UUID` |
 | annotated exact-width bytes | fixed-size binary / `FIXED_LEN_BYTE_ARRAY` | `fixed` | `bytea` plus length check | `FixedString(N)` |
+| annotated ISO 8601 date text or `google.type.Date` | `date32[day]` / `DATE` | `date` | `date` | `Date32` |
 
 Renderers return a mapping diagnostic for every logical node. Widening, range
 reduction, precision reduction, representation changes, and unsupported
@@ -294,22 +299,29 @@ have exactly the declared number of elements. The Python PyArrow bridge
 enforces these rules while converting records; other data writers must enforce
 the same logical domain at their boundary.
 
-The Iceberg renderer records both `initial-default` and `write-default` for
-implicit scalar/enum fields and for empty ordinary repeated/map containers.
-Those format-v3 defaults make a newly added required column read as the same
-value protobuf assigns to data written before the field existed. A fixed list
-has no valid non-empty protobuf default, so Iceberg widens it to an optional
-list without defaults. Presence-bearing fields remain optional and default to
-null. Proto2 or Editions `required` fields are rejected by the Iceberg
-renderer: protobuf does not provide a safe historical value for a missing
-required field, even when its descriptor names a getter default.
+The Iceberg renderer defaults to format version 3 (`--iceberg-format-version=3`),
+recording both `initial-default` and `write-default` for implicit scalar/enum
+fields and for empty ordinary repeated/map containers, and mapping `Timestamp`
+to `timestamptz_ns`. Pass `--iceberg-format-version=2` (or
+`iceberg.SchemaWithOptions(dataset, iceberg.Options{FormatVersion: iceberg.FormatV2})`)
+to emit Iceberg format-v2 schemas that map `Timestamp` to microsecond
+`timestamptz` and omit format-v3 defaults while retaining identical field IDs
+and `doc` descriptions. `invariant-schema iceberg` attaches non-empty dataset
+descriptions as top-level `"doc"` metadata alongside field-level `"doc"`
+strings. A fixed list has no valid non-empty protobuf default, so Iceberg
+widens it to an optional list without defaults. Presence-bearing fields remain
+optional and default to null. Proto2 or Editions `required` fields are rejected
+by the Iceberg renderer: protobuf does not provide a safe historical value for
+a missing required field, even when its descriptor names a getter default.
 
 Go, Python, Rust, and TypeScript readers validate `ir_version` and
 `mapping_version` before exposing a decoded bundle. A newer artifact therefore
 fails clearly instead of being interpreted using stale mapping rules.
 
 Python applications that work with data can map a validated dataset directly
-to the native PyArrow schema used by Arrow and Parquet:
+to the native PyArrow schema used by Arrow and Parquet, or derive a Polars
+`Schema` via `polars_schema(bundle, dataset_name)` (which lazily imports
+optional `polars` only when called):
 
 ```python
 from invariant import (

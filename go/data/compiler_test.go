@@ -1786,3 +1786,228 @@ func TestStorageName(t *testing.T) {
 	}
 	assert.NotContains(t, storageName("data.v1.Row"), ".")
 }
+
+func dateOptions() *datav1.FieldOptions {
+	return &datav1.FieldOptions{SemanticType: &datav1.FieldOptions_Date{Date: &datav1.DateOptions{}}}
+}
+
+func googleDateFile() *descriptorpb.FileDescriptorProto {
+	return &descriptorpb.FileDescriptorProto{
+		Name:    new("google/type/date.proto"),
+		Package: new("google.type"),
+		Syntax:  new("proto3"),
+		MessageType: []*descriptorpb.DescriptorProto{{
+			Name: new("Date"),
+			Field: []*descriptorpb.FieldDescriptorProto{
+				{Name: new("year"), Number: proto.Int32(1), Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(), Type: descriptorpb.FieldDescriptorProto_TYPE_INT32.Enum()},
+				{Name: new("month"), Number: proto.Int32(2), Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(), Type: descriptorpb.FieldDescriptorProto_TYPE_INT32.Enum()},
+				{Name: new("day"), Number: proto.Int32(3), Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(), Type: descriptorpb.FieldDescriptorProto_TYPE_INT32.Enum()},
+			},
+		}},
+	}
+}
+
+func TestCompileMessageSupportsLogicalDateRefinementAndGoogleTypeDate(t *testing.T) {
+	refined := refinedMessage(t, refinedMessageSpec{
+		fields: []refinedFieldSpec{
+			{name: "effective_date", number: 1, kind: descriptorpb.FieldDescriptorProto_TYPE_STRING, options: dateOptions()},
+			{name: "schedule_dates", number: 2, kind: descriptorpb.FieldDescriptorProto_TYPE_STRING, repeated: true, options: dateOptions()},
+		},
+	})
+	schema, err := CompileMessage(refined, nil)
+	require.NoError(t, err)
+
+	effective := schemaField(t, schema, 1)
+	require.NotNil(t, effective.GetType().GetDate())
+	assert.Empty(t, effective.GetType().GetProtobufType())
+	assert.True(t, effective.GetNullable())
+	assert.Equal(t, datav1.Presence_PRESENCE_EXPLICIT, effective.GetPresence())
+
+	schedule := schemaField(t, schema, 2)
+	require.NotNil(t, schedule.GetType().GetList().GetElement().GetType().GetDate())
+	assert.Empty(t, schedule.GetType().GetList().GetElement().GetType().GetProtobufType())
+
+	// Reject implicit proto3 presence, wrong carrier type, and declared default.
+	for _, test := range []struct {
+		name string
+		spec refinedMessageSpec
+		want string
+	}{
+		{
+			name: "implicit proto3 string",
+			spec: refinedMessageSpec{
+				syntax: "proto3",
+				fields: []refinedFieldSpec{{name: "d", number: 1, kind: descriptorpb.FieldDescriptorProto_TYPE_STRING, options: dateOptions()}},
+			},
+			want: "must have explicit or oneof presence",
+		},
+		{
+			name: "wrong carrier",
+			spec: refinedMessageSpec{
+				fields: []refinedFieldSpec{{name: "d", number: 1, kind: descriptorpb.FieldDescriptorProto_TYPE_INT32, options: dateOptions()}},
+			},
+			want: "date refinement requires a protobuf string carrier",
+		},
+		{
+			name: "declared default",
+			spec: refinedMessageSpec{
+				fields: []refinedFieldSpec{{name: "d", number: 1, kind: descriptorpb.FieldDescriptorProto_TYPE_STRING, defaultValue: "2026-01-01", options: dateOptions()}},
+			},
+			want: "must not declare a protobuf default",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := CompileMessage(refinedMessage(t, test.spec), nil)
+			require.ErrorContains(t, err, test.want)
+		})
+	}
+
+	// google.type.Date compiles cleanly to DataType.date with protobuf_type = "google.type.Date".
+	userFile := &descriptorpb.FileDescriptorProto{
+		Name:       new("calendar.proto"),
+		Package:    new("calendar.v1"),
+		Syntax:     new("proto3"),
+		Dependency: []string{"google/type/date.proto"},
+		MessageType: []*descriptorpb.DescriptorProto{{
+			Name: new("CalendarRow"),
+			Field: []*descriptorpb.FieldDescriptorProto{
+				{
+					Name:     new("trade_date"),
+					Number:   proto.Int32(1),
+					Label:    descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+					Type:     descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum(),
+					TypeName: new(".google.type.Date"),
+				},
+				{
+					Name:     new("holidays"),
+					Number:   proto.Int32(2),
+					Label:    descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum(),
+					Type:     descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum(),
+					TypeName: new(".google.type.Date"),
+				},
+			},
+		}},
+	}
+	bundle, err := CompileDescriptorBytes(
+		descriptorSetBytes(t, googleDateFile(), userFile),
+		[]string{"calendar.v1.CalendarRow"},
+		nil,
+	)
+	require.NoError(t, err)
+	dataset := FindDataset(bundle, "calendar.v1.CalendarRow")
+	require.NotNil(t, dataset)
+	tradeDate := schemaField(t, dataset, 1)
+	require.NotNil(t, tradeDate.GetType().GetDate())
+	assert.Equal(t, "google.type.Date", tradeDate.GetType().GetProtobufType())
+	assert.True(t, tradeDate.GetNullable())
+	assert.Equal(t, datav1.Presence_PRESENCE_EXPLICIT, tradeDate.GetPresence())
+	holidays := schemaField(t, dataset, 2)
+	require.NotNil(t, holidays.GetType().GetList().GetElement().GetType().GetDate())
+	assert.Equal(t, "google.type.Date", holidays.GetType().GetList().GetElement().GetType().GetProtobufType())
+
+	// Changing a field's carrier between google.type.Date and annotated string on the same number must fail evolution.
+	stringDateField := &descriptorpb.FieldDescriptorProto{
+		Name:           new("trade_date"),
+		Number:         proto.Int32(1),
+		Label:          descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+		Type:           descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(),
+		Proto3Optional: new(true),
+		OneofIndex:     proto.Int32(0),
+		Options:        &descriptorpb.FieldOptions{},
+	}
+	proto.SetExtension(stringDateField.Options, datav1.E_Field, dateOptions())
+	switchedFile := &descriptorpb.FileDescriptorProto{
+		Name:       new("calendar.proto"),
+		Package:    new("calendar.v1"),
+		Syntax:     new("proto3"),
+		Dependency: []string{"google/type/date.proto"},
+		MessageType: []*descriptorpb.DescriptorProto{{
+			Name:      new("CalendarRow"),
+			OneofDecl: []*descriptorpb.OneofDescriptorProto{{Name: new("_trade_date")}},
+			Field: []*descriptorpb.FieldDescriptorProto{
+				stringDateField,
+				userFile.MessageType[0].Field[1],
+			},
+		}},
+	}
+	_, err = CompileDescriptorBytes(
+		descriptorSetBytes(t, googleDateFile(), switchedFile),
+		[]string{"calendar.v1.CalendarRow"},
+		bundle,
+	)
+	require.ErrorContains(t, err, "logical shape changed")
+
+	// Reject malformed google.type.Date descriptors.
+	badGoogleDate := googleDateFile()
+	badGoogleDate.MessageType[0].Field = badGoogleDate.MessageType[0].Field[:2]
+	_, err = CompileDescriptorBytes(
+		descriptorSetBytes(t, badGoogleDate, userFile),
+		[]string{"calendar.v1.CalendarRow"},
+		nil,
+	)
+	require.ErrorContains(t, err, "google.type.Date must declare exactly year, month, and day")
+}
+
+func TestCompileMessagePreservesLeadingTrailingAndMultilineSourceComments(t *testing.T) {
+	file := &descriptorpb.FileDescriptorProto{
+		Name:    new("documented.proto"),
+		Package: new("docs.v1"),
+		Syntax:  new("proto3"),
+		MessageType: []*descriptorpb.DescriptorProto{{
+			Name: new("DocumentedRow"),
+			Field: []*descriptorpb.FieldDescriptorProto{
+				{
+					Name:   new("leading_only"),
+					Number: proto.Int32(1),
+					Label:  descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+					Type:   descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(),
+				},
+				{
+					Name:   new("trailing_only"),
+					Number: proto.Int32(2),
+					Label:  descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+					Type:   descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(),
+				},
+				{
+					Name:   new("both_comments"),
+					Number: proto.Int32(3),
+					Label:  descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+					Type:   descriptorpb.FieldDescriptorProto_TYPE_INT64.Enum(),
+				},
+			},
+		}},
+		SourceCodeInfo: &descriptorpb.SourceCodeInfo{
+			Location: []*descriptorpb.SourceCodeInfo_Location{
+				{
+					Path:            []int32{4, 0},
+					Span:            []int32{1, 0, 10, 1},
+					LeadingComments: new(" Primary message docs.\n Second line for agents.\n"),
+				},
+				{
+					Path:            []int32{4, 0, 2, 0},
+					Span:            []int32{2, 2, 20},
+					LeadingComments: new(" Leading field doc.\n Details line.\n"),
+				},
+				{
+					Path:             []int32{4, 0, 2, 1},
+					Span:             []int32{3, 2, 20},
+					TrailingComments: new(" Inline trailing note.\n"),
+				},
+				{
+					Path:             []int32{4, 0, 2, 2},
+					Span:             []int32{4, 2, 20},
+					LeadingComments:  new(" Counter description.\n"),
+					TrailingComments: new(" Monotonically increasing.\n"),
+				},
+			},
+		},
+	}
+	bundle, err := CompileDescriptorBytes(descriptorSetBytes(t, file), []string{"docs.v1.DocumentedRow"}, nil)
+	require.NoError(t, err)
+	dataset := FindDataset(bundle, "docs.v1.DocumentedRow")
+	require.NotNil(t, dataset)
+	assert.Equal(t, "Primary message docs.\nSecond line for agents.", dataset.GetDescription())
+	assert.Equal(t, "Leading field doc.\nDetails line.", schemaField(t, dataset, 1).GetDescription())
+	assert.Equal(t, "Inline trailing note.", schemaField(t, dataset, 2).GetDescription())
+	assert.Equal(t, "Counter description.\nMonotonically increasing.", schemaField(t, dataset, 3).GetDescription())
+}

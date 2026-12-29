@@ -329,7 +329,7 @@ func TestRenderRejectsUnknownBundleVersions(t *testing.T) {
 				bundle.IrVersion = 0
 			},
 			wantError: fmt.Sprintf(
-				"unsupported SchemaBundle version pair ir_version=0 mapping_version=%d; expected 3/2 or %d/%d",
+				"unsupported SchemaBundle version pair ir_version=0 mapping_version=%d; expected 3/2, 4/3, or %d/%d",
 				data.MappingVersion, data.IRVersion, data.MappingVersion,
 			),
 		},
@@ -339,7 +339,7 @@ func TestRenderRejectsUnknownBundleVersions(t *testing.T) {
 				bundle.MappingVersion = 1
 			},
 			wantError: fmt.Sprintf(
-				"unsupported SchemaBundle version pair ir_version=%d mapping_version=1; expected 3/2 or %d/%d",
+				"unsupported SchemaBundle version pair ir_version=%d mapping_version=1; expected 3/2, 4/3, or %d/%d",
 				data.IRVersion, data.IRVersion, data.MappingVersion,
 			),
 		},
@@ -477,4 +477,151 @@ func decodeBundle(t *testing.T, encoded []byte) *datav1.SchemaBundle {
 	bundle, err := data.ParseSchemaBundle(encoded)
 	require.NoError(t, err)
 	return bundle
+}
+
+func TestIcebergFormatVersionFlagAndEndToEndDescriptions(t *testing.T) {
+	directory := t.TempDir()
+	descriptorPath := filepath.Join(directory, "descriptor.binpb")
+	bundlePath := filepath.Join(directory, "schema.binpb")
+
+	dateOpts := &descriptorpb.FieldOptions{}
+	proto.SetExtension(dateOpts, datav1.E_Field, &datav1.FieldOptions{
+		SemanticType: &datav1.FieldOptions_Date{Date: &datav1.DateOptions{}},
+	})
+	set := &descriptorpb.FileDescriptorSet{File: []*descriptorpb.FileDescriptorProto{
+		{
+			Name:    new("google/protobuf/timestamp.proto"),
+			Package: new("google.protobuf"),
+			Syntax:  new("proto3"),
+			MessageType: []*descriptorpb.DescriptorProto{{
+				Name: new("Timestamp"),
+				Field: []*descriptorpb.FieldDescriptorProto{
+					{Name: new("seconds"), Number: proto.Int32(1), Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(), Type: descriptorpb.FieldDescriptorProto_TYPE_INT64.Enum()},
+					{Name: new("nanos"), Number: proto.Int32(2), Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(), Type: descriptorpb.FieldDescriptorProto_TYPE_INT32.Enum()},
+				},
+			}},
+		},
+		{
+			Name:       new("example/v1/documented.proto"),
+			Package:    new("example.v1"),
+			Syntax:     new("proto3"),
+			Dependency: []string{"google/protobuf/timestamp.proto"},
+			MessageType: []*descriptorpb.DescriptorProto{{
+				Name:      new("DocumentedEvent"),
+				OneofDecl: []*descriptorpb.OneofDescriptorProto{{Name: new("_trade_date")}},
+				Field: []*descriptorpb.FieldDescriptorProto{
+					{
+						Name:   new("id"),
+						Number: proto.Int32(1),
+						Label:  descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+						Type:   descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(),
+					},
+					{
+						Name:     new("occurred_at"),
+						Number:   proto.Int32(2),
+						Label:    descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+						Type:     descriptorpb.FieldDescriptorProto_TYPE_MESSAGE.Enum(),
+						TypeName: new(".google.protobuf.Timestamp"),
+					},
+					{
+						Name:           new("trade_date"),
+						Number:         proto.Int32(3),
+						Label:          descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum(),
+						Type:           descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(),
+						Proto3Optional: new(true),
+						OneofIndex:     proto.Int32(0),
+						Options:        dateOpts,
+					},
+				},
+			}},
+			SourceCodeInfo: &descriptorpb.SourceCodeInfo{
+				Location: []*descriptorpb.SourceCodeInfo_Location{
+					{Path: []int32{4, 0}, Span: []int32{1, 0, 10, 1}, LeadingComments: new(" Documented event row.\n Preserves agent-readable docs.\n")},
+					{Path: []int32{4, 0, 2, 0}, Span: []int32{2, 2, 20}, LeadingComments: new(" Stable event identifier.\n")},
+					{Path: []int32{4, 0, 2, 1}, Span: []int32{3, 2, 20}, TrailingComments: new(" UTC event timestamp.\n")},
+					{Path: []int32{4, 0, 2, 2}, Span: []int32{4, 2, 20}, LeadingComments: new(" Owner's settlement date.\n"), TrailingComments: new(" ISO 8601.\n")},
+				},
+			},
+		},
+	}}
+	encodedDescriptor, err := proto.Marshal(set)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(descriptorPath, encodedDescriptor, 0o644))
+
+	var stdout, stderr bytes.Buffer
+	require.NoError(t, run([]string{
+		"compile",
+		"--descriptor", descriptorPath,
+		"--message", "example.v1.DocumentedEvent",
+		"--output", bundlePath,
+	}, &stdout, &stderr))
+
+	// Default Iceberg output uses v3 (timestamptz_ns + defaults + doc strings).
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, run([]string{"iceberg", "--bundle", bundlePath}, &stdout, &stderr))
+	v3Out := stdout.String()
+	assert.Contains(t, v3Out, `"doc":"Documented event row.\nPreserves agent-readable docs."`)
+	assert.Contains(t, v3Out, `"doc":"Stable event identifier."`)
+	assert.Contains(t, v3Out, `"doc":"UTC event timestamp."`)
+	assert.Contains(t, v3Out, `"doc":"Owner's settlement date.\nISO 8601."`)
+	assert.Contains(t, v3Out, `"type":"timestamptz_ns"`)
+	assert.Contains(t, v3Out, `"type":"date"`)
+	assert.Contains(t, v3Out, `"initial-default":""`)
+	assert.Contains(t, v3Out, `"write-default":""`)
+
+	// Iceberg v2 uses timestamptz (microseconds) and omits v3 defaults while keeping IDs and docs.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, run([]string{"iceberg", "--bundle", bundlePath, "--iceberg-format-version=2"}, &stdout, &stderr))
+	v2Out := stdout.String()
+	assert.Contains(t, v2Out, `"doc":"Documented event row.\nPreserves agent-readable docs."`)
+	assert.Contains(t, v2Out, `"doc":"Stable event identifier."`)
+	assert.Contains(t, v2Out, `"doc":"Owner's settlement date.\nISO 8601."`)
+	assert.Contains(t, v2Out, `"type":"timestamptz"`)
+	assert.NotContains(t, v2Out, `"timestamptz_ns"`)
+	assert.NotContains(t, v2Out, `"initial-default"`)
+	assert.NotContains(t, v2Out, `"write-default"`)
+	assert.Contains(t, v2Out, `"type":"date"`)
+
+	// Invalid format version fails cleanly.
+	stdout.Reset()
+	stderr.Reset()
+	err = run([]string{"iceberg", "--bundle", bundlePath, "--iceberg-format-version=4"}, &stdout, &stderr)
+	require.ErrorContains(t, err, "unsupported format version 4")
+
+	// clickhouse-iceberg honors --iceberg-format-version=2.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, run([]string{"clickhouse-iceberg", "--bundle", bundlePath, "--iceberg-format-version=2"}, &stdout, &stderr))
+	assert.Contains(t, stdout.String(), `"iceberg_type":"timestamptz"`)
+	assert.Contains(t, stdout.String(), `toUnixTimestamp64Micro`)
+	assert.Contains(t, stdout.String(), `"iceberg_type":"date"`)
+
+	// ClickHouse emits escaped column comments.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, run([]string{"clickhouse", "--bundle", bundlePath}, &stdout, &stderr))
+	assert.Contains(t, stdout.String(), "`trade_date` Nullable(Date32) DEFAULT NULL COMMENT 'Owner\\'s settlement date.\\nISO 8601.'")
+
+	// Postgres emits COMMENT ON TABLE and COMMENT ON COLUMN.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, run([]string{"postgres", "--bundle", bundlePath}, &stdout, &stderr))
+	assert.Contains(t, stdout.String(), `COMMENT ON TABLE "example_v1_documented_event" IS 'Documented event row.`)
+	assert.Contains(t, stdout.String(), `COMMENT ON COLUMN "example_v1_documented_event"."trade_date" IS 'Owner''s settlement date.`)
+
+	// Arrow IPC preserves invariant.description on both schema and fields.
+	stdout.Reset()
+	stderr.Reset()
+	require.NoError(t, run([]string{"arrow", "--bundle", bundlePath}, &stdout, &stderr))
+	reader, err := ipc.NewReader(bytes.NewReader(stdout.Bytes()))
+	require.NoError(t, err)
+	defer reader.Release()
+	tableDoc, ok := reader.Schema().Metadata().GetValue("invariant.description")
+	require.True(t, ok)
+	assert.Equal(t, "Documented event row.\nPreserves agent-readable docs.", tableDoc)
+	fieldDoc, ok := reader.Schema().Field(2).Metadata.GetValue("invariant.description")
+	require.True(t, ok)
+	assert.Equal(t, "Owner's settlement date.\nISO 8601.", fieldDoc)
 }

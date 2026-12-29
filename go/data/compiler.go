@@ -22,10 +22,10 @@ import (
 
 const (
 	// IRVersion is the current SchemaBundle protobuf model version.
-	IRVersion uint32 = 4
+	IRVersion uint32 = 5
 
 	// MappingVersion is the current protobuf-to-logical-type mapping version.
-	MappingVersion uint32 = 3
+	MappingVersion uint32 = 4
 
 	maxStableID int32 = 2147483447
 
@@ -870,6 +870,17 @@ func (c *datasetCompiler) compileRefinedValueType(
 			},
 		}, nil
 
+	case *datav1.FieldOptions_Date:
+		if fd.Kind() != protoreflect.StringKind {
+			return nil, fmt.Errorf("date refinement requires a protobuf string carrier, got %s", fd.Kind())
+		}
+		if semanticType.Date == nil {
+			return nil, errors.New("date refinement is missing its value")
+		}
+		return &datav1.DataType{
+			Kind: &datav1.DataType_Date{Date: &datav1.DateType{}},
+		}, nil
+
 	case nil:
 		return nil, errors.New("field option must select exactly one semantic type")
 
@@ -1145,6 +1156,11 @@ func (c *datasetCompiler) compileValueType(
 		if err := rejectExtensionRanges(md); err != nil {
 			return nil, err
 		}
+		if md.FullName() == "google.type.Date" {
+			if err := validateGoogleDateDescriptor(md); err != nil {
+				return nil, err
+			}
+		}
 		if typ, ok := wellKnownType(md.FullName()); ok {
 			return typ, nil
 		}
@@ -1293,6 +1309,11 @@ func sameLogicalShape(previous, current *datav1.DataType) bool {
 		currentKind, ok := current.GetKind().(*datav1.DataType_FixedBytes)
 		return ok && previousKind.FixedBytes != nil && currentKind.FixedBytes != nil &&
 			previousKind.FixedBytes.GetByteLength() == currentKind.FixedBytes.GetByteLength()
+	case *datav1.DataType_Date:
+		currentKind, ok := current.GetKind().(*datav1.DataType_Date)
+		return ok &&
+			previous.GetProtobufType() == current.GetProtobufType() &&
+			previousKind.Date != nil && currentKind.Date != nil
 	default:
 		return false
 	}
@@ -1449,9 +1470,40 @@ func wellKnownType(name protoreflect.FullName) (*datav1.DataType, bool) {
 		return jsonType(name, datav1.JsonKind_JSON_KIND_VALUE), true
 	case "google.protobuf.ListValue":
 		return jsonType(name, datav1.JsonKind_JSON_KIND_LIST_VALUE), true
+	case "google.type.Date":
+		return &datav1.DataType{
+			ProtobufType: string(name),
+			Kind:         &datav1.DataType_Date{Date: &datav1.DateType{}},
+		}, true
 	default:
 		return nil, false
 	}
+}
+
+func validateGoogleDateDescriptor(md protoreflect.MessageDescriptor) error {
+	expected := []struct {
+		name   protoreflect.Name
+		number protoreflect.FieldNumber
+	}{
+		{name: "year", number: 1},
+		{name: "month", number: 2},
+		{name: "day", number: 3},
+	}
+	if md.Fields().Len() != len(expected) {
+		return fmt.Errorf("google.type.Date must declare exactly year, month, and day fields, got %d fields", md.Fields().Len())
+	}
+	for _, want := range expected {
+		fd := md.Fields().ByNumber(want.number)
+		if fd == nil ||
+			fd.Name() != want.name ||
+			fd.Kind() != protoreflect.Int32Kind ||
+			fd.Cardinality() != protoreflect.Optional ||
+			fd.IsList() ||
+			fd.IsMap() {
+			return fmt.Errorf("google.type.Date field %d must be singular int32 %q", want.number, want.name)
+		}
+	}
+	return nil
 }
 
 func wrapperType(name protoreflect.FullName, kind datav1.PrimitiveKind) *datav1.DataType {
@@ -1482,10 +1534,36 @@ func sortedFields(fields protoreflect.FieldDescriptors) []protoreflect.FieldDesc
 
 func descriptorComment(descriptor protoreflect.Descriptor) string {
 	location := descriptor.ParentFile().SourceLocations().ByDescriptor(descriptor)
-	if comment := strings.TrimSpace(location.LeadingComments); comment != "" {
-		return comment
+	leading := normalizeComment(location.LeadingComments)
+	trailing := normalizeComment(location.TrailingComments)
+	switch {
+	case leading != "" && trailing != "":
+		return leading + "\n" + trailing
+	case leading != "":
+		return leading
+	default:
+		return trailing
 	}
-	return strings.TrimSpace(location.TrailingComments)
+}
+
+func normalizeComment(raw string) string {
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	lines := strings.Split(normalized, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(strings.TrimPrefix(line, " "), " \t")
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	lines[0] = strings.TrimLeft(lines[0], " \t")
+	return strings.Join(lines, "\n")
 }
 
 func rejectExtensionRanges(md protoreflect.MessageDescriptor) error {

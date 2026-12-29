@@ -259,6 +259,18 @@ func mapType(dataType *datav1.DataType, path string) (arrowlib.DataType, []*data
 		return &arrowlib.FixedSizeBinaryType{ByteWidth: width}, nil,
 			datav1.MappingCompatibility_MAPPING_COMPATIBILITY_LOSSLESS,
 			fmt.Sprintf("exact-width protobuf bytes map losslessly to Arrow fixed_size_binary[%d]", width), nil
+	case *datav1.DataType_Date:
+		if kind.Date == nil {
+			return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("arrow: field %q has an invalid date logical type", path)
+		}
+		if dataType.GetProtobufType() == "google.type.Date" {
+			return arrowlib.FixedWidthTypes.Date32, nil,
+				datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED,
+				"google.type.Date is decoded into Arrow date32[day]; partial dates with zero year, month, or day are not representable", nil
+		}
+		return arrowlib.FixedWidthTypes.Date32, nil,
+			datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED,
+			"canonical ISO 8601 date text is decoded into Arrow date32[day]; calendar date values are preserved but the physical representation changes", nil
 	default:
 		return nil, nil, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", fmt.Errorf("arrow: field %q has an unspecified logical type", path)
 	}
@@ -371,6 +383,8 @@ func logicalTypeName(dataType *datav1.DataType) string {
 		return "uuid"
 	case *datav1.DataType_FixedBytes:
 		return "fixed_bytes"
+	case *datav1.DataType_Date:
+		return "date"
 	default:
 		return "unspecified"
 	}

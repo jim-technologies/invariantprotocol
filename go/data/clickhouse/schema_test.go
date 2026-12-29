@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jim-technologies/invariantprotocol/go/data"
+	invarianticeberg "github.com/jim-technologies/invariantprotocol/go/data/iceberg"
 	datav1 "github.com/jim-technologies/invariantprotocol/go/gen/invariant/data/v1"
 	greetpb "github.com/jim-technologies/invariantprotocol/go/tests/gen"
 	"github.com/stretchr/testify/require"
@@ -971,4 +972,69 @@ func oneofEvolutionFile(
 		Syntax:      &syntax,
 		MessageType: []*descriptorpb.DescriptorProto{record},
 	}
+}
+
+func TestDateColumnAndIcebergV2Projection(t *testing.T) {
+	dataset := &datav1.DatasetSchema{
+		Name:          "dated_events",
+		SourceMessage: "example.v1.DatedEvent",
+		Description:   "Dated event stream.",
+		Fields: []*datav1.Field{
+			{
+				Name:        "effective_date",
+				StableId:    1,
+				Presence:    datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable:    true,
+				Description: "Settlement calendar date (YYYY-MM-DD).",
+				Type:        &datav1.DataType{Kind: &datav1.DataType_Date{Date: &datav1.DateType{}}},
+			},
+			{
+				Name:        "google_date",
+				StableId:    2,
+				Presence:    datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable:    true,
+				Description: "Owner's google.type.Date field.",
+				Type: &datav1.DataType{
+					ProtobufType: "google.type.Date",
+					Kind:         &datav1.DataType_Date{Date: &datav1.DateType{}},
+				},
+			},
+			{
+				Name:     "occurred_at",
+				StableId: 3,
+				Presence: datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable: true,
+				Type: &datav1.DataType{
+					ProtobufType: "google.protobuf.Timestamp",
+					Kind: &datav1.DataType_Timestamp{Timestamp: &datav1.TimestampType{
+						Unit:     datav1.TimeUnit_TIME_UNIT_NANOSECOND,
+						Timezone: "UTC",
+					}},
+				},
+			},
+		},
+	}
+
+	schema, diagnostics, err := Schema(dataset)
+	require.NoError(t, err)
+	require.Equal(t, "Nullable(Date32)", findColumn(t, schema, "effective_date").Type)
+	require.Equal(t, "Nullable(Date32)", findColumn(t, schema, "google_date").Type)
+	require.Contains(t, schema.ColumnDeclarations(), "`effective_date` Nullable(Date32) DEFAULT NULL COMMENT 'Settlement calendar date (YYYY-MM-DD).'")
+	require.Contains(t, schema.ColumnDeclarations(), "`google_date` Nullable(Date32) DEFAULT NULL COMMENT 'Owner\\'s google.type.Date field.'")
+	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED, findDiagnostic(t, diagnostics, "effective_date").GetCompatibility())
+	require.Contains(t, findDiagnostic(t, diagnostics, "google_date").GetMessage(), "partial dates")
+
+	v3Projection, _, err := ProjectToIceberg(dataset)
+	require.NoError(t, err)
+	require.Equal(t, "date", findProjection(t, v3Projection.Fields, "effective_date").IcebergType)
+	require.Equal(t, "timestamptz_ns", findProjection(t, v3Projection.Fields, "occurred_at").IcebergType)
+	require.Equal(t, "toUnixTimestamp64Nano(assumeNotNull({value}))", findProjection(t, v3Projection.Fields, "occurred_at").ValueExpression)
+
+	v2Projection, _, err := ProjectToIcebergWithOptions(dataset, invarianticeberg.Options{
+		FormatVersion: invarianticeberg.FormatV2,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "date", findProjection(t, v2Projection.Fields, "effective_date").IcebergType)
+	require.Equal(t, "timestamptz", findProjection(t, v2Projection.Fields, "occurred_at").IcebergType)
+	require.Equal(t, "toUnixTimestamp64Micro(assumeNotNull({value}))", findProjection(t, v2Projection.Fields, "occurred_at").ValueExpression)
 }

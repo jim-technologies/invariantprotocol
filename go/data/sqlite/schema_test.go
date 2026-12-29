@@ -83,12 +83,19 @@ func TestRefinedRoundTripAndRejections(t *testing.T) {
 		sql(t, database, ddl, true)
 	}
 	table := `"schema_test_v1_annotated_record"`
-	sql(t, database, "INSERT INTO "+table+" (amount, record_id, digest) VALUES ('-12345678901234.5678', '00000000-0000-0000-0000-000000000000', zeroblob(24));", true)
-	require.Equal(t, "-12345678901234.5678|text|24", sql(t, database, "SELECT amount, typeof(amount), length(digest) FROM "+table+";", true))
+	sql(t, database, "INSERT INTO "+table+" (amount, record_id, digest, effective_date) VALUES ('-12345678901234.5678', '00000000-0000-0000-0000-000000000000', zeroblob(24), '2024-02-29');", true)
+	require.Equal(t, "-12345678901234.5678|text|24|2024-02-29|text", sql(t, database, "SELECT amount, typeof(amount), length(digest), effective_date, typeof(effective_date) FROM "+table+";", true))
+	for _, validDate := range []string{"'0001-01-01'", "'2000-02-29'", "'2026-04-15'", "'9999-12-31'", "NULL"} {
+		sql(t, database, "UPDATE "+table+" SET effective_date = "+validDate+";", true)
+	}
 	for _, invalid := range []string{
 		"amount = '123456789012345.0000'", "amount = '1.00'", "amount = '1.00000'", "amount = '01.0000'", "amount = '-0.0000'", "amount = '+1.0000'", "amount = '.0000'", "amount = '1e2'", "amount = '1.0000' || char(0)",
 		"record_id = 'AAAAAAAA-0000-0000-0000-000000000000'", "record_id = '00000000-0000-0000-0000-00000000000g'", "record_id = '0000000--0000-0000-0000-000000000000'",
 		"digest = zeroblob(23)", "digest = zeroblob(25)",
+		"effective_date = '2026-02-29'", "effective_date = '1900-02-29'", "effective_date = '2026-04-31'",
+		"effective_date = '2026-13-01'", "effective_date = '2026-00-01'", "effective_date = '0000-01-01'",
+		"effective_date = '2026-4-5'", "effective_date = '2026/04/15'", "effective_date = 20260415",
+		"effective_date = '2026-04-15' || char(0)",
 	} {
 		t.Run(invalid, func(t *testing.T) { sql(t, database, "UPDATE "+table+" SET "+invalid+";", false) })
 	}
@@ -146,6 +153,7 @@ func TestInvalidSchemasFailBeforeDDL(t *testing.T) {
 			d.Fields[0].Type = &datav1.DataType{Kind: &datav1.DataType_FixedBytes{FixedBytes: &datav1.FixedBytesType{}}}
 		},
 		func(d *datav1.DatasetSchema) { d.Fields[0].Type = &datav1.DataType{Kind: &datav1.DataType_Uuid{}} },
+		func(d *datav1.DatasetSchema) { d.Fields[0].Type = &datav1.DataType{Kind: &datav1.DataType_Date{}} },
 		func(d *datav1.DatasetSchema) {
 			d.Fields[0].Type = &datav1.DataType{Kind: &datav1.DataType_Timestamp{Timestamp: &datav1.TimestampType{}}}
 		},

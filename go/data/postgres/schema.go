@@ -219,6 +219,16 @@ func mapType(dataType *datav1.DataType) (string, datav1.MappingCompatibility, st
 		}
 		return "BYTEA", datav1.MappingCompatibility_MAPPING_COMPATIBILITY_LOSSLESS,
 			fmt.Sprintf("exact-width protobuf bytes map losslessly to PostgreSQL BYTEA with an octet_length check of %d", width), nil
+	case *datav1.DataType_Date:
+		if kind.Date == nil {
+			return "", datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", errors.New("invalid date logical type")
+		}
+		if dataType.GetProtobufType() == "google.type.Date" {
+			return "DATE", datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED,
+				"google.type.Date is decoded into PostgreSQL DATE; partial dates with zero year, month, or day are not representable", nil
+		}
+		return "DATE", datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED,
+			"canonical ISO 8601 date text is decoded into PostgreSQL DATE", nil
 	default:
 		return "", datav1.MappingCompatibility_MAPPING_COMPATIBILITY_UNSUPPORTED, "", errors.New("unspecified logical type")
 	}
@@ -302,7 +312,10 @@ func defaultExpression(field *datav1.Field) (string, error) {
 	case datav1.Presence_PRESENCE_MAP:
 		return "'{}'::jsonb", nil
 	case datav1.Presence_PRESENCE_IMPLICIT:
-		if field.GetType().GetDecimal() != nil || field.GetType().GetUuid() != nil || field.GetType().GetFixedBytes() != nil {
+		if field.GetType().GetDecimal() != nil ||
+			field.GetType().GetUuid() != nil ||
+			field.GetType().GetFixedBytes() != nil ||
+			field.GetType().GetDate() != nil {
 			return "", errors.New("implicit protobuf presence has no valid default for a refined logical type; use explicit presence")
 		}
 		return implicitDefault(field.GetType()), nil

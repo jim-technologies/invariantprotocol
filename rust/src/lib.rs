@@ -44,6 +44,7 @@ pub mod data {
     }
 }
 
+pub use cloudevents::v1::{CloudEvent, CloudEventBatch};
 pub use data::v1::{DatasetSchema, SchemaBundle};
 pub use data_schema::{
     DataSchemaError, SCHEMA_IR_VERSION, SCHEMA_MAPPING_VERSION, find_dataset,

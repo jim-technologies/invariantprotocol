@@ -43,12 +43,23 @@ type IcebergFieldProjection struct {
 }
 
 // ProjectToIceberg returns a structural conversion plan from the native
-// ClickHouse representation to the schema emitted by data/iceberg, together
-// with diagnostics from both target mappings. In particular, UInt64 and
-// fixed64 use accurateCast({value}, 'Decimal(20, 0)'); every UInt64 value is
-// exactly representable by Iceberg decimal(20,0).
+// ClickHouse representation to the format-v3 schema emitted by data/iceberg,
+// together with diagnostics from both target mappings. In particular, UInt64
+// and fixed64 use accurateCast({value}, 'Decimal(20, 0)'); every UInt64 value
+// is exactly representable by Iceberg decimal(20,0).
 func ProjectToIceberg(
 	dataset *datav1.DatasetSchema,
+) (*IcebergProjection, []*datav1.MappingDiagnostic, error) {
+	return ProjectToIcebergWithOptions(dataset, invarianticeberg.Options{
+		FormatVersion: invarianticeberg.FormatV3,
+	})
+}
+
+// ProjectToIcebergWithOptions returns a structural conversion plan from the
+// native ClickHouse representation to an Iceberg schema configured with opts.
+func ProjectToIcebergWithOptions(
+	dataset *datav1.DatasetSchema,
+	opts invarianticeberg.Options,
 ) (*IcebergProjection, []*datav1.MappingDiagnostic, error) {
 	if dataset == nil {
 		return nil, nil, errors.New("clickhouse: nil dataset schema")
@@ -58,10 +69,14 @@ func ProjectToIceberg(
 		return nil, clickhouseDiagnostics,
 			fmt.Errorf("clickhouse: build native schema before Iceberg projection: %w", err)
 	}
-	icebergSchema, icebergDiagnostics, err := invarianticeberg.Schema(dataset)
+	icebergSchema, icebergDiagnostics, err := invarianticeberg.SchemaWithOptions(dataset, opts)
 	diagnostics := append(clickhouseDiagnostics, icebergDiagnostics...)
 	if err != nil {
 		return nil, diagnostics, fmt.Errorf("clickhouse: build Iceberg target schema: %w", err)
+	}
+	formatVersion := opts.FormatVersion
+	if formatVersion == 0 {
+		formatVersion = invarianticeberg.FormatV3
 	}
 
 	fields := make([]IcebergFieldProjection, 0, len(dataset.GetFields()))
@@ -73,7 +88,7 @@ func ProjectToIceberg(
 				field.GetStableId(), field.GetName(),
 			)
 		}
-		projected, err := projectField(field, field.GetName(), target.Type.Type(), icebergSchema)
+		projected, err := projectField(field, field.GetName(), target.Type.Type(), icebergSchema, formatVersion)
 		if err != nil {
 			return nil, diagnostics, err
 		}
@@ -105,6 +120,7 @@ func projectField(
 	path string,
 	icebergType string,
 	finder *iceberglib.Schema,
+	formatVersion invarianticeberg.FormatVersion,
 ) (IcebergFieldProjection, error) {
 	if field == nil || field.GetType() == nil {
 		return IcebergFieldProjection{}, fmt.Errorf("clickhouse: projection field %q has no logical type", path)
@@ -168,7 +184,7 @@ func projectField(
 		ClickHouseType:      physical.sqlType,
 		IcebergType:         icebergType,
 		PresenceExpression:  presence,
-		ValueExpression:     conversionExpression(field.GetType(), value),
+		ValueExpression:     conversionExpression(field.GetType(), value, formatVersion),
 		Discriminator:       discriminator,
 		ProtobufFieldNumber: fieldNumber,
 	}
@@ -187,7 +203,7 @@ func projectField(
 				child.GetStableId(), childPath,
 			)
 		}
-		childProjection, err := projectField(child, childPath, target.Type.Type(), finder)
+		childProjection, err := projectField(child, childPath, target.Type.Type(), finder, formatVersion)
 		if err != nil {
 			return err
 		}
@@ -217,7 +233,11 @@ func projectField(
 	return projected, nil
 }
 
-func conversionExpression(dataType *datav1.DataType, value string) string {
+func conversionExpression(
+	dataType *datav1.DataType,
+	value string,
+	formatVersion invarianticeberg.FormatVersion,
+) string {
 	switch kind := dataType.GetKind().(type) {
 	case *datav1.DataType_Primitive:
 		switch kind.Primitive.GetKind() {
@@ -229,6 +249,9 @@ func conversionExpression(dataType *datav1.DataType, value string) string {
 			return "toInt64(" + value + ")"
 		}
 	case *datav1.DataType_Timestamp:
+		if formatVersion == invarianticeberg.FormatV2 {
+			return "toUnixTimestamp64Micro(" + value + ")"
+		}
 		return "toUnixTimestamp64Nano(" + value + ")"
 	}
 	return value

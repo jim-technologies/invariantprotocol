@@ -171,6 +171,16 @@ func mapping(typ *datav1.DataType, name string) (string, string, datav1.MappingC
 			break
 		}
 		return "BLOB", blob + " AND length(" + name + ") = " + strconv.Itoa(int(width)), lossless, "fixed-width bytes with a BLOB length check", nil
+	case *datav1.DataType_Date:
+		if kind.Date == nil {
+			break
+		}
+		check := text + " AND length(" + name + ") = 10 AND instr(" + name + ", char(0)) = 0 AND " + name + " GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND " + name + " >= '0001-01-01' AND date(" + name + ") IS " + name
+		if typ.GetProtobufType() == "google.type.Date" {
+			return "TEXT", check, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED,
+				"google.type.Date is stored as canonical ISO 8601 date TEXT (YYYY-MM-DD); partial dates with zero year, month, or day are not representable", nil
+		}
+		return "TEXT", check, lossless, "canonical ISO 8601 calendar date text (YYYY-MM-DD) with exact format and Gregorian calendar checks", nil
 	case *datav1.DataType_Struct, *datav1.DataType_List, *datav1.DataType_Map, *datav1.DataType_Json:
 		shape := "object"
 		fixed := uint32(0)

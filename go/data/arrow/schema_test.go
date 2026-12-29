@@ -132,9 +132,23 @@ func TestSemanticRefinementSchema(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, 24, fixed.ByteWidth)
 
-	for _, path := range []string{"amount", "record_id"} {
+	dateField := fieldByName(t, schema, "effective_date")
+	_, ok = dateField.Type.(*arrowlib.Date32Type)
+	require.True(t, ok)
+	require.Equal(t, "date", metadataValue(t, dateField.Metadata, "invariant.logical_type"))
+	require.Equal(t, "Calendar settlement date.", metadataValue(t, dateField.Metadata, "invariant.description"))
+
+	googleDateField := fieldByName(t, schema, "google_date")
+	_, ok = googleDateField.Type.(*arrowlib.Date32Type)
+	require.True(t, ok)
+	require.Equal(t, "google.type.Date", metadataValue(t, googleDateField.Metadata, "invariant.protobuf_type"))
+
+	require.Equal(t, "Semantic dataset docs.", metadataValue(t, schema.Metadata(), "invariant.description"))
+
+	for _, path := range []string{"amount", "record_id", "effective_date"} {
 		require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_REPRESENTATION_CHANGED, diagnostic(t, diagnostics, path).GetCompatibility())
 	}
+	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_RANGE_REDUCED, diagnostic(t, diagnostics, "google_date").GetCompatibility())
 	require.Equal(t, datav1.MappingCompatibility_MAPPING_COMPATIBILITY_LOSSLESS, diagnostic(t, diagnostics, "digest").GetCompatibility())
 
 	var encoded bytes.Buffer
@@ -145,6 +159,9 @@ func TestSemanticRefinementSchema(t *testing.T) {
 	require.True(t, arrowlib.TypeEqual(decimal, fieldByName(t, reader.Schema(), "amount").Type))
 	require.True(t, arrowlib.TypeEqual(uuid, fieldByName(t, reader.Schema(), "record_id").Type))
 	require.True(t, arrowlib.TypeEqual(fixed, fieldByName(t, reader.Schema(), "digest").Type))
+	require.True(t, arrowlib.TypeEqual(arrowlib.FixedWidthTypes.Date32, fieldByName(t, reader.Schema(), "effective_date").Type))
+	require.Equal(t, "Semantic dataset docs.", metadataValue(t, reader.Schema().Metadata(), "invariant.description"))
+	require.Equal(t, "Calendar settlement date.", metadataValue(t, fieldByName(t, reader.Schema(), "effective_date").Metadata, "invariant.description"))
 }
 
 func TestFixedListRecordIPCRoundTrip(t *testing.T) {
@@ -206,6 +223,7 @@ func semanticDataset() *datav1.DatasetSchema {
 	return &datav1.DatasetSchema{
 		Name:          "semantic_record",
 		SourceMessage: "example.SemanticRecord",
+		Description:   "Semantic dataset docs.",
 		Fields: []*datav1.Field{
 			{
 				Name:     "amount",
@@ -232,6 +250,24 @@ func semanticDataset() *datav1.DatasetSchema {
 				Type: &datav1.DataType{Kind: &datav1.DataType_FixedBytes{FixedBytes: &datav1.FixedBytesType{
 					ByteLength: 24,
 				}}},
+			},
+			{
+				Name:        "effective_date",
+				StableId:    4,
+				Presence:    datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable:    true,
+				Description: "Calendar settlement date.",
+				Type:        &datav1.DataType{Kind: &datav1.DataType_Date{Date: &datav1.DateType{}}},
+			},
+			{
+				Name:     "google_date",
+				StableId: 5,
+				Presence: datav1.Presence_PRESENCE_EXPLICIT,
+				Nullable: true,
+				Type: &datav1.DataType{
+					ProtobufType: "google.type.Date",
+					Kind:         &datav1.DataType_Date{Date: &datav1.DateType{}},
+				},
 			},
 		},
 	}
