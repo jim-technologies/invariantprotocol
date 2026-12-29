@@ -114,10 +114,6 @@ type projectionUnaryTransport struct {
 	headerSent bool
 }
 
-func newProjectionUnaryTransport(method string) *projectionUnaryTransport {
-	return &projectionUnaryTransport{method: method, header: metadata.MD{}, trailer: metadata.MD{}}
-}
-
 func (s *projectionUnaryTransport) Method() string { return s.method }
 
 func (s *projectionUnaryTransport) SetHeader(md metadata.MD) error {
@@ -158,7 +154,7 @@ func withProjectionUnaryTransport(ctx context.Context, method string) (context.C
 	if grpc.ServerTransportStreamFromContext(ctx) != nil {
 		return ctx, nil
 	}
-	transport := newProjectionUnaryTransport(method)
+	transport := &projectionUnaryTransport{method: method, header: metadata.MD{}, trailer: metadata.MD{}}
 	return grpc.NewContextWithServerTransportStream(ctx, transport), transport
 }
 

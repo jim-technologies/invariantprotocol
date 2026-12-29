@@ -15,7 +15,7 @@ import random
 import time
 import urllib.parse
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC
 from email.utils import format_datetime, parsedate_to_datetime
@@ -175,6 +175,20 @@ class HTTPConnection:
             raise ValueError("identity-only response limit must be a positive integer")
         if self.options.before_http_attempt is not None and not callable(self.options.before_http_attempt):
             raise ValueError("before_http_attempt must be callable")
+        if isinstance(self.options.observer_headers, (str, bytes)):
+            raise ValueError("observer_headers must be a collection of header names, not a string")
+        observer_headers: list[str] = []
+        for raw_name in self.options.observer_headers:
+            if not isinstance(raw_name, str):
+                raise ValueError("observer_headers entries must be strings")
+            if not raw_name or any(not (c.isascii() and (c.isalnum() or c in "-_.")) for c in raw_name):
+                raise ValueError(f"invalid observer header name {raw_name!r}")
+            name = raw_name.lower()
+            if name in {"authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"}:
+                raise ValueError(f"sensitive header {raw_name!r} cannot be observed")
+            if name not in observer_headers:
+                observer_headers.append(name)
+        self._observer_headers = tuple(observer_headers)
         self._headers = (
             _outbound_http_headers_from_env()
             if self.options.trust_env and not self.options.identity_response_only
@@ -714,7 +728,11 @@ class HTTPDynamicHandler:
         # An observer is best-effort (archival/metrics); it must never break the
         # call path, so anything it raises is suppressed.
         with contextlib.suppress(Exception):
-            metadata = _observer_metadata(response.headers) if success else {}
+            metadata = (
+                _observer_metadata(response.headers, extra_headers=self._connection._observer_headers)
+                if success
+                else {}
+            )
             self._connection.observer(
                 OutboundHTTPResponse(
                     method_path=self._method_path,
@@ -1282,20 +1300,22 @@ def _response_etag(headers: httpx.Headers) -> bytes | None:
     return None
 
 
-def _observer_metadata(headers: httpx.Headers) -> dict[str, str]:
+_DEFAULT_OBSERVER_NUMERIC_HEADERS = (
+    "record-total",
+    "record-offset",
+    "record-limit",
+    "total-records-on-page",
+    "record-max-limit",
+)
+
+
+def _observer_metadata(headers: httpx.Headers, *, extra_headers: Sequence[str] = ()) -> dict[str, str]:
     # Typed protocol data needed by existing archival and pagination clients.
     metadata = {}
     etag = _response_etag(headers)
     if etag is not None:
         metadata["etag"] = etag.decode("latin-1")
-    for name in (
-        "record-total",
-        "record-offset",
-        "record-limit",
-        "total-records-on-page",
-        "record-max-limit",
-        "x-oddsapi-seq",
-    ):
+    for name in (*_DEFAULT_OBSERVER_NUMERIC_HEADERS, *extra_headers):
         value = headers.get(name, "")
         if len(value) <= 32 and value.isascii() and value.isdecimal():
             metadata[name] = str(int(value))
@@ -1427,7 +1447,9 @@ def _http_error(
     if delay is None:
         delay = retry_after
     if delay is not None:
-        details.append(_retry_info(delay))
+        seconds = int(delay)
+        nanos = int((delay - seconds) * 1_000_000_000)
+        details.append(error_details_pb2.RetryInfo(retry_delay=duration_pb2.Duration(seconds=seconds, nanos=nanos)))
     code = connect_code or _grpc_code_from_http_status(status_code, gateway_only=gateway_only_http_fallback)
     if code == grpc.StatusCode.RESOURCE_EXHAUSTED or (connect_code is not None and _connect_has_quota(payload)):
         # Preserve the quota signal without forwarding provider-supplied
@@ -1516,12 +1538,6 @@ def _connect_retry_seconds(payload: dict) -> float | None:
     return None
 
 
-def _retry_info(delay_seconds: float) -> error_details_pb2.RetryInfo:
-    seconds = int(delay_seconds)
-    nanos = int((delay_seconds - seconds) * 1_000_000_000)
-    return error_details_pb2.RetryInfo(retry_delay=duration_pb2.Duration(seconds=seconds, nanos=nanos))
-
-
 def _error_info(reason: str, host: str, **metadata: str) -> error_details_pb2.ErrorInfo:
     return error_details_pb2.ErrorInfo(
         reason=reason,
@@ -1577,18 +1593,13 @@ def _outbound_http_headers_from_env() -> dict[str, str]:
         if not suffix:
             continue
 
-        name = _env_header_suffix_to_http_header(suffix)
+        name = "-".join(part[:1].upper() + part[1:] if part else "" for part in suffix.lower().split("_"))
         if name in ("Accept", "Content-Type"):
             continue
         out[name] = value
     if "User-Agent" not in out:
         out["User-Agent"] = _DEFAULT_USER_AGENT
     return out
-
-
-def _env_header_suffix_to_http_header(suffix: str) -> str:
-    parts = suffix.lower().split("_")
-    return "-".join(part[:1].upper() + part[1:] if part else "" for part in parts)
 
 
 def _retry_fits(delay: float, remaining: float | None) -> bool:

@@ -48,10 +48,15 @@ def check_descriptor(
     excludes = (*DEFAULT_EXCLUDES, *exclude)
 
     for file_proto in fds.file:
-        if not _selected(file_proto.name, include, excludes):
+        if include and not any(fnmatch.fnmatchcase(file_proto.name, pattern) for pattern in include):
+            continue
+        if any(fnmatch.fnmatchcase(file_proto.name, pattern) for pattern in excludes):
             continue
         selected.append(file_proto.name)
-        if _has_projected_symbols(file_proto) and not file_proto.source_code_info.location:
+        if (
+            bool(file_proto.service or file_proto.message_type or file_proto.enum_type)
+            and not file_proto.source_code_info.location
+        ):
             source_info_missing.append(file_proto.name)
             continue
         missing.extend(_missing_file_comments(file_proto))
@@ -109,16 +114,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(f"proto comments complete ({len(result.selected_files)} files checked)")
     return 0
-
-
-def _selected(name: str, include: Sequence[str], exclude: Sequence[str]) -> bool:
-    if include and not any(fnmatch.fnmatchcase(name, pattern) for pattern in include):
-        return False
-    return not any(fnmatch.fnmatchcase(name, pattern) for pattern in exclude)
-
-
-def _has_projected_symbols(file_proto: descriptor_pb2.FileDescriptorProto) -> bool:
-    return bool(file_proto.service or file_proto.message_type or file_proto.enum_type)
 
 
 def _missing_file_comments(file_proto: descriptor_pb2.FileDescriptorProto) -> list[MissingComment]:

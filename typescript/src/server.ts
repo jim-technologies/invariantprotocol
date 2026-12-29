@@ -773,7 +773,13 @@ export class Server {
     const safe = new Headers();
     mapped.forEach((value, rawKey) => {
       const key = rawKey.trim().toLowerCase();
-      if (validMetadataKey(key) && !reservedInboundMetadata(key) && validMetadataValue(value)) {
+      if (
+        key.length > 0 &&
+        /^[a-z0-9._-]+$/.test(key) &&
+        !reservedInboundMetadata(key) &&
+        value.length > 0 &&
+        /^[\x20-\x7e]+$/.test(value)
+      ) {
         safe.append(key, value);
       }
     });
@@ -1028,14 +1034,6 @@ function reservedInboundMetadata(key: string): boolean {
     "content-type",
     "trailer",
   ]).has(logicalKey);
-}
-
-function validMetadataKey(key: string): boolean {
-  return key.length > 0 && /^[a-z0-9._-]+$/.test(key);
-}
-
-function validMetadataValue(value: string): boolean {
-  return value.length > 0 && /^[\x20-\x7e]+$/.test(value);
 }
 
 function positiveByteLimit(value: number, subject: string): number {

@@ -74,6 +74,7 @@ asyncio.run(main())
         text=True,
         timeout=10,
     )
+    assert proc.returncode == 0, f"MCP subprocess exited with {proc.returncode}:\nstderr={proc.stderr}"
 
     responses = []
     for line in proc.stdout.strip().split("\n"):

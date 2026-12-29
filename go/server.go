@@ -672,7 +672,7 @@ func (s *Server) ServeProjections(ctx context.Context, projections ...Projection
 func (s *Server) serveOne(ctx context.Context, p Projection) error {
 	switch p.kind {
 	case "mcp":
-		return s.serveMCP(ctx)
+		return s.newMCPSession(os.Stdin, os.Stdout).run(ctx)
 	case "cli":
 		return s.serveCLI(ctx)
 	case "http":

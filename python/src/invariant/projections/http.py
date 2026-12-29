@@ -110,7 +110,7 @@ def build_asgi_app(server: Server):
 
         # Catalog endpoints.
         if method == "GET" and path in ("/", "/__invariant/tools"):
-            await _send_tool_catalog(send, server)
+            await _send_json(send, 200, {"tools": server.tool_catalog()})
             return
         if method == "GET" and path in ("/healthz", "/readyz"):
             await _send_json(send, 200, {"status": "ok"})
@@ -653,23 +653,11 @@ async def _send_unsupported_media_type(send, message: str, *, max_bytes: int) ->
     await send({"type": "http.response.body", "body": data})
 
 
-async def _send_tool_catalog(send, server: Server) -> None:
-    await _send_json(send, 200, {"tools": server.tool_catalog()})
-
-
 async def _send_descriptor(send, server: Server) -> None:
     if server._fds is None:
         await _send_status(send, 404)
         return
     await _send_bytes(send, 200, PROTO_CONTENT_TYPE, server._fds.SerializeToString())
-
-
-def _is_connect_stream_json(value: str) -> bool:
-    return _match_content_type(value, CONNECT_STREAM_JSON)
-
-
-def _is_connect_stream_proto(value: str) -> bool:
-    return _match_content_type(value, CONNECT_STREAM_PROTO)
 
 
 def _match_content_type(value: str, want: str) -> bool:
@@ -772,8 +760,8 @@ async def _serve_stream(
     """
     tool = route.tool
     ct = headers.get("content-type", "")
-    binary = _is_connect_stream_proto(ct)
-    if not binary and not _is_connect_stream_json(ct):
+    binary = _match_content_type(ct, CONNECT_STREAM_PROTO)
+    if not binary and not _match_content_type(ct, CONNECT_STREAM_JSON):
         await _send_unsupported_media_type(
             send,
             f"streaming tools require Content-Type: {CONNECT_STREAM_JSON} or {CONNECT_STREAM_PROTO}",

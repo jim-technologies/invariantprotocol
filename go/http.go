@@ -93,7 +93,8 @@ func (s *Server) HTTPHandler() http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && (r.URL.Path == "/" || r.URL.Path == "/__invariant/tools"):
-			s.handleToolCatalog(w)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"tools": s.ToolCatalog()})
 		case r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/readyz"):
 			s.handleHealth(w)
 		case r.Method == http.MethodGet && r.URL.Path == "/__invariant/descriptor.binpb":
@@ -197,7 +198,7 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request, entry *httpT
 
 	contentType := r.Header.Get("Content-Type")
 	jsonRequest := matchContentType(contentType, jsonContentType)
-	protoRequest := isProtoContentType(contentType)
+	protoRequest := matchContentType(contentType, protoContentType)
 	if !jsonRequest && !protoRequest {
 		httpUnsupportedMediaTypeWithLimit(w, "unary tools require Content-Type: "+jsonContentType+" or "+protoContentType, entry.maxUnaryResponse)
 		return
@@ -681,11 +682,6 @@ func (s *Server) handleHTTPProto(w http.ResponseWriter, r *http.Request, entry *
 	_, _ = w.Write(respBytes)
 }
 
-func (s *Server) handleToolCatalog(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"tools": s.ToolCatalog()})
-}
-
 // handleHealth answers k8s-style liveness/readiness probes. Always 200 once
 // the server is serving — registration is synchronous and complete before
 // HTTPHandler returns, so by the time a request lands we are ready.
@@ -764,8 +760,4 @@ func connectEndStreamPayload(streamErr error, trailer metadata.MD) []byte {
 		codes.ResourceExhausted, "Connect control envelope exceeds configured byte limit",
 	))})
 	return fallback
-}
-
-func isProtoContentType(ct string) bool {
-	return matchContentType(ct, protoContentType)
 }

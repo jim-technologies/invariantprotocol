@@ -2395,7 +2395,8 @@ async def test_sensitive_http_data_absent_from_observation_chains_and_otel(caplo
                 "Set-Cookie": f"sid={markers[-1]}",
                 "X-Private": markers[3],
                 "Record-Total": "042",
-                "X-OddsAPI-Seq": "123",
+                "X-Request-Seq": "123",
+                "X-Unconfigured-Seq": "456",
             },
         )
 
@@ -2403,6 +2404,7 @@ async def test_sensitive_http_data_absent_from_observation_chains_and_otel(caplo
     srv.connect_http(
         f"https://{markers[0]}@provider.test/{markers[1]}",
         auth=HTTPAuth(header_provider=auth, query_provider=lambda _: {"key": markers[2]}),
+        options=ChannelOptions(observer_headers=("x-request-seq",)),
         observer=observed.append,
     )
     instrumentor = HTTPXClientInstrumentor()
@@ -2419,7 +2421,7 @@ async def test_sensitive_http_data_absent_from_observation_chains_and_otel(caplo
                 assert caught.value.__cause__ is None
                 assert caught.value.__context__ is None
                 logging.getLogger(__name__).info("sanitized", extra={"error_repr": repr(caught.value)})
-        assert observed[0].headers == {"content-type": "application/json", "record-total": "42", "x-oddsapi-seq": "123"}
+        assert observed[0].headers == {"content-type": "application/json", "record-total": "42", "x-request-seq": "123"}
         combined = repr(observed) + repr(vars(observed[0])) + repr(vars(observed[0].request))
         combined += repr([error.to_payload() for error in errors])
         combined += repr([vars(record) for record in caplog.records])
@@ -2431,6 +2433,26 @@ async def test_sensitive_http_data_absent_from_observation_chains_and_otel(caplo
         instrumentor.uninstrument()
         await srv.stop()
         provider.shutdown()
+
+
+@pytest.mark.parametrize("bad_header", ["", "bad header", "Authorization", "Set-Cookie", "X-API-Key"])
+def test_observer_headers_rejects_invalid_and_sensitive_names(bad_header):
+    srv = Server.from_descriptor(DESCRIPTOR_PATH)
+    with pytest.raises(ValueError, match=r"(invalid observer header|cannot be observed)"):
+        srv.connect_http("https://provider.test", options=ChannelOptions(observer_headers=(bad_header,)))
+
+
+@pytest.mark.parametrize("bad_header", ["x-seq\r\n", "x-seq\n", " x-seq "])
+def test_observer_headers_rejects_trailing_crlf_and_whitespace(bad_header):
+    srv = Server.from_descriptor(DESCRIPTOR_PATH)
+    with pytest.raises(ValueError, match=r"invalid observer header"):
+        srv.connect_http("https://provider.test", options=ChannelOptions(observer_headers=(bad_header,)))
+
+
+def test_observer_headers_rejects_bare_string():
+    srv = Server.from_descriptor(DESCRIPTOR_PATH)
+    with pytest.raises((TypeError, ValueError)):
+        srv.connect_http("https://provider.test", options=ChannelOptions(observer_headers="x-seq"))
 
 
 @pytest.mark.parametrize("admitted", [False, True])

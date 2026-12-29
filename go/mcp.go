@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"sync"
 	"unicode/utf8"
@@ -42,11 +41,6 @@ type mcpInflightCall struct {
 
 func (s *Server) newMCPSession(r io.Reader, w io.Writer) *mcpSession {
 	return &mcpSession{server: s, r: r, w: w, inflight: make(map[string]*mcpInflightCall)}
-}
-
-// serveMCP runs the MCP server over stdin/stdout (blocking).
-func (s *Server) serveMCP(ctx context.Context) error {
-	return s.newMCPSession(os.Stdin, os.Stdout).run(ctx)
 }
 
 func (m *mcpSession) run(ctx context.Context) error {

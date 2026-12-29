@@ -66,7 +66,7 @@ async function mcpDispatchInternal(
   }
   const request = msg as JsonRpcRequest;
   const method = request.method ?? "";
-  const id = canonicalJsonRpcId(request.id);
+  const id = typeof request.id === "number" && request.id === 0 ? 0 : request.id;
 
   if (id === undefined) {
     return undefined;
@@ -391,10 +391,6 @@ export function isJsonRpcObject(value: unknown): value is Record<string, unknown
 
 export function validJsonRpcId(value: unknown): value is string | number {
   return typeof value === "string" || (typeof value === "number" && Number.isSafeInteger(value));
-}
-
-function canonicalJsonRpcId(value: string | number | undefined): string | number | undefined {
-  return typeof value === "number" && value === 0 ? 0 : value;
 }
 
 async function* lines(input: McpStdioInput): AsyncIterable<Uint8Array> {

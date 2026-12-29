@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 DEFAULT_HTTP_MESSAGE_BYTES = 16 * 1024 * 1024
@@ -118,6 +118,13 @@ class ChannelOptions:
     Runs only for complete HTTP error bodies up to 4096 bytes. True prevents
     retries and adds the fixed HTTP_PROVIDER_REFUSAL ErrorInfo reason. The
     body is never included in the error or response observer.
+    """
+    observer_headers: Collection[str] = frozenset()
+    """Additional numeric response headers forwarded to response observers.
+
+    Header names are matched case-insensitively and normalized to lowercase.
+    Only ASCII decimal values up to 32 characters are forwarded; sensitive
+    credential headers are rejected.
     """
 
 
