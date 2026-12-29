@@ -70,8 +70,16 @@ See the [changelog](CHANGELOG.md) for tagged availability.
 
 ## Develop
 
+All four language toolchains (Go 1.27.4, Python 3.14.10, Rust 1.99.1,
+Node.js 26.14.0, and Buf 1.75.0) are pinned in
+[`.flox/env/manifest.toml`](.flox/env/manifest.toml):
+
 ```sh
-flox activate -- make validate
+flox activate -- make fmt       # format Go, Python, Rust, TypeScript, and protos
+flox activate -- make lint      # run Go, Python, Rust, and proto linters
+flox activate -- make test      # run all four language test suites
+flox activate -- make build     # build Go, Python, Rust, and TypeScript packages
+flox activate -- make validate  # run the full offline gate
 ```
 
 CI and releases run `make validate-full`. Use `make generate` after protobuf
