@@ -1,6 +1,11 @@
 //! Canonical generated-tonic registration plus shared typed dispatch.
 
 use crate::descriptor::ParsedDescriptor;
+use crate::projections::mcp_discovery::{self, LazyToolIndex};
+pub use crate::projections::mcp_discovery::{LazyMcpConfig, McpDiscoveryMode};
+use crate::projections::openapi;
+pub use crate::projections::openapi::OpenApiConfig;
+use crate::protovalidate::ProtovalidateState;
 use crate::schema::SchemaGen;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -13,7 +18,8 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::panic::AssertUnwindSafe;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -433,10 +439,16 @@ struct Registry {
     connect_stream_max_response: usize,
     http_shutdown_timeout: Option<Duration>,
     method_configs: BTreeMap<String, MethodConfig>,
+    protovalidate: Option<Arc<ProtovalidateState>>,
+    lazy_mcp_config: Option<Arc<LazyMcpConfig>>,
+    docs_config: Option<OpenApiConfig>,
 }
 
 struct ServerInner {
     parsed: ParsedDescriptor,
+    protovalidate_enabled: AtomicBool,
+    lazy_mcp_catalog: OnceLock<Arc<[Value]>>,
+    lazy_mcp_index: OnceLock<Arc<LazyToolIndex>>,
     registry: RwLock<Registry>,
 }
 
@@ -461,6 +473,9 @@ impl Server {
         Self {
             inner: Arc::new(ServerInner {
                 parsed,
+                protovalidate_enabled: AtomicBool::new(false),
+                lazy_mcp_catalog: OnceLock::new(),
+                lazy_mcp_index: OnceLock::new(),
                 registry: RwLock::new(Registry {
                     phase: Phase::Configuring,
                     tools: BTreeMap::new(),
@@ -478,6 +493,9 @@ impl Server {
                     connect_stream_max_response: DEFAULT_MAX_STREAM_RESPONSE_BYTES,
                     http_shutdown_timeout: None,
                     method_configs: BTreeMap::new(),
+                    protovalidate: None,
+                    lazy_mcp_config: None,
+                    docs_config: None,
                 }),
             }),
         }
@@ -819,6 +837,23 @@ impl Server {
             let info = info.clone();
             let upstream = upstream.clone();
             Box::pin(async move {
+                if let Some(validator) = server.protovalidate_state() {
+                    return server
+                        .run_typed(
+                            request,
+                            info,
+                            move |request| {
+                                let validator = validator.clone();
+                                let upstream = upstream.clone();
+                                async move {
+                                    validator.validate_dynamic(request.get_ref())?;
+                                    upstream(request).await
+                                }
+                            },
+                            false,
+                        )
+                        .await;
+                }
                 server
                     .run_typed(
                         request,
@@ -1002,6 +1037,159 @@ impl Server {
         self.inner.registry.read().http_shutdown_timeout
     }
 
+    /// Enable or disable runtime `buf.validate` (protovalidate) request
+    /// validation across Connect/HTTP, gRPC, MCP, and CLI dispatch.
+    ///
+    /// Disabled (`false`) by default so hot-path services pay zero validation
+    /// overhead unless opted in. When enabled, rules and CEL expressions are
+    /// compiled and cached once per [`Server`].
+    pub fn set_protovalidate(&self, enabled: bool) -> Result<(), Status> {
+        let mut registry = self.inner.registry.write();
+        ensure_configuring(&registry, "protovalidate configuration")?;
+        if enabled {
+            if registry.protovalidate.is_none() {
+                registry.protovalidate =
+                    Some(Arc::new(ProtovalidateState::new(&self.inner.parsed)?));
+            }
+            self.inner
+                .protovalidate_enabled
+                .store(true, Ordering::Release);
+        } else {
+            registry.protovalidate = None;
+            self.inner
+                .protovalidate_enabled
+                .store(false, Ordering::Release);
+        }
+        Ok(())
+    }
+
+    /// Builder-style variant of [`Self::set_protovalidate`].
+    pub fn with_protovalidate(self, enabled: bool) -> Result<Self, Status> {
+        self.set_protovalidate(enabled)?;
+        Ok(self)
+    }
+
+    /// Returns `true` when runtime `buf.validate` request validation is enabled.
+    pub fn protovalidate_enabled(&self) -> bool {
+        self.inner.protovalidate_enabled.load(Ordering::Acquire)
+    }
+
+    /// Configure how registered tools are surfaced through MCP `tools/list`.
+    ///
+    /// Defaults to [`McpDiscoveryMode::Full`]. Selecting
+    /// [`McpDiscoveryMode::Lazy`] replaces the full tool list with three compact
+    /// discovery meta-tools (`<prefix>_search`, `<prefix>_describe`,
+    /// `<prefix>_invoke`) plus any explicitly pinned tools.
+    pub fn set_mcp_discovery_mode(&self, mode: McpDiscoveryMode) -> Result<(), Status> {
+        let lazy_config = match mode {
+            McpDiscoveryMode::Full => None,
+            McpDiscoveryMode::Lazy(config) => Some(Arc::new(config.validate_and_normalize()?)),
+        };
+        let mut registry = self.inner.registry.write();
+        ensure_configuring(&registry, "MCP discovery mode")?;
+        registry.lazy_mcp_config = lazy_config;
+        Ok(())
+    }
+
+    /// Builder-style variant of [`Self::set_mcp_discovery_mode`].
+    pub fn with_mcp_discovery_mode(self, mode: McpDiscoveryMode) -> Result<Self, Status> {
+        self.set_mcp_discovery_mode(mode)?;
+        Ok(self)
+    }
+
+    /// Returns the active MCP discovery mode for this server.
+    pub fn mcp_discovery_mode(&self) -> McpDiscoveryMode {
+        match self.inner.registry.read().lazy_mcp_config.as_deref() {
+            None => McpDiscoveryMode::Full,
+            Some(config) => McpDiscoveryMode::Lazy(config.clone()),
+        }
+    }
+
+    pub(crate) fn lazy_mcp_config(&self) -> Option<Arc<LazyMcpConfig>> {
+        self.inner.registry.read().lazy_mcp_config.clone()
+    }
+
+    /// Returns the MCP `tools/list` payload according to the configured
+    /// [`McpDiscoveryMode`]. In [`McpDiscoveryMode::Lazy`] after freeze, the
+    /// compact meta-tool list is built once and cached as an `Arc<[Value]>`.
+    pub fn mcp_tool_catalog(&self) -> Vec<Value> {
+        self.mcp_tool_catalog_shared().to_vec()
+    }
+
+    /// Returns a shared, refcounted handle to the MCP `tools/list` payload.
+    /// In [`McpDiscoveryMode::Lazy`] after freeze, repeated calls clone only
+    /// the `Arc` pointer without deep-cloning the cached JSON tool definitions.
+    pub fn mcp_tool_catalog_shared(&self) -> Arc<[Value]> {
+        let (frozen, lazy_config) = {
+            let registry = self.inner.registry.read();
+            (
+                registry.phase == Phase::Frozen,
+                registry.lazy_mcp_config.clone(),
+            )
+        };
+        let Some(config) = lazy_config else {
+            return Arc::from(self.tool_catalog());
+        };
+        if frozen {
+            return Arc::clone(
+                self.inner
+                    .lazy_mcp_catalog
+                    .get_or_init(|| Arc::from(mcp_discovery::lazy_tool_catalog(self, &config))),
+            );
+        }
+        Arc::from(mcp_discovery::lazy_tool_catalog(self, &config))
+    }
+
+    pub(crate) fn lazy_mcp_index(&self) -> &Arc<LazyToolIndex> {
+        self.inner.lazy_mcp_index.get_or_init(|| {
+            let tools = self.tools_snapshot();
+            Arc::new(LazyToolIndex::build(&tools, &self.inner.parsed))
+        })
+    }
+
+    /// Enable or disable opt-in HTTP documentation endpoints (`GET /openapi.json`
+    /// and `GET /llms.txt`). Disabled (`None`) by default for fail-closed exposure.
+    pub fn set_docs_config(&self, config: Option<OpenApiConfig>) -> Result<(), Status> {
+        let config = match config {
+            Some(cfg) => Some(cfg.validate()?),
+            None => None,
+        };
+        let mut registry = self.inner.registry.write();
+        ensure_configuring(&registry, "docs configuration")?;
+        registry.docs_config = config;
+        Ok(())
+    }
+
+    /// Builder-style variant of [`Self::set_docs_config`].
+    pub fn with_docs_config(self, config: Option<OpenApiConfig>) -> Result<Self, Status> {
+        self.set_docs_config(config)?;
+        Ok(self)
+    }
+
+    /// Returns the configured HTTP documentation settings, if enabled.
+    pub fn docs_config(&self) -> Option<OpenApiConfig> {
+        self.inner.registry.read().docs_config.clone()
+    }
+
+    /// Render a deterministic OpenAPI 3.1.0 JSON document for all visible
+    /// registered unary RPCs.
+    pub fn openapi_spec(&self, config: &OpenApiConfig) -> Value {
+        openapi::openapi_spec(self, config)
+    }
+
+    /// Render crisp `llms.txt` Markdown documentation for all visible
+    /// registered services and RPCs.
+    pub fn llms_txt(&self, config: &OpenApiConfig) -> String {
+        openapi::llms_txt(self, config)
+    }
+
+    fn protovalidate_state(&self) -> Option<Arc<ProtovalidateState>> {
+        if !self.inner.protovalidate_enabled.load(Ordering::Acquire) {
+            return None;
+        }
+        self.inner.registry.read().protovalidate.clone()
+    }
+
     /// Override the four encoded HTTP limits for one canonical full method
     /// path, for example `/greet.v1.GreetService/Greet`.
     pub fn configure_method(
@@ -1161,12 +1349,66 @@ impl Server {
         terminal: F,
     ) -> Result<Response<Resp>, Status>
     where
-        Req: Send + 'static,
+        Req: Message + Name + Send + 'static,
         Resp: Send + 'static,
         F: Fn(Request<Req>) -> Fut + Clone + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<Response<Resp>, Status>> + Send + 'static,
     {
+        if let Some(validator) = self.protovalidate_state() {
+            return self
+                .run_typed(
+                    request,
+                    info,
+                    move |request| {
+                        let validator = validator.clone();
+                        let terminal = terminal.clone();
+                        async move {
+                            validator.validate_typed(request.get_ref())?;
+                            terminal(request).await
+                        }
+                    },
+                    false,
+                )
+                .await;
+        }
         self.run_typed(request, info, terminal, false).await
+    }
+
+    #[doc(hidden)]
+    pub async fn invoke_typed_server_stream<Req, Item, F, Fut>(
+        &self,
+        request: Request<Req>,
+        info: ServerCallInfo,
+        terminal: F,
+    ) -> Result<Response<BoxResponseStream<Item>>, Status>
+    where
+        Req: Message + Name + Send + 'static,
+        Item: Send + 'static,
+        F: Fn(Request<Req>) -> Fut + Clone + Send + Sync + 'static,
+        Fut: std::future::Future<Output = Result<Response<BoxResponseStream<Item>>, Status>>
+            + Send
+            + 'static,
+    {
+        let full_method = info.full_method.clone();
+        let response = if let Some(validator) = self.protovalidate_state() {
+            self.run_typed(
+                request,
+                info,
+                move |request| {
+                    let validator = validator.clone();
+                    let terminal = terminal.clone();
+                    async move {
+                        validator.validate_typed(request.get_ref())?;
+                        terminal(request).await
+                    }
+                },
+                true,
+            )
+            .await?
+        } else {
+            self.run_typed(request, info, terminal, true).await?
+        };
+        Ok(response.map(|stream| recover_response_stream(stream, full_method)))
     }
 
     #[doc(hidden)]

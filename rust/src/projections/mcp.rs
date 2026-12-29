@@ -9,8 +9,12 @@
 //! array. The HTTP projection can also publish progress counts for that call.
 
 use crate::errors::error_payload;
+use crate::projections::mcp_discovery::{
+    self, LazyMetaTool, handle_lazy_describe, handle_lazy_search, parse_lazy_invoke,
+};
 use crate::server::{ProjectionContext, Server};
 use http::Extensions;
+pub use mcp_discovery::{LazyMcpConfig, McpDiscoveryMode};
 use parking_lot::Mutex;
 use prost_reflect::{DynamicMessage, SerializeOptions};
 use serde_json::{Value, json};
@@ -327,11 +331,14 @@ pub(crate) async fn mcp_dispatch_with_context(
                 }
             })
         }
-        "tools/list" => json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "result": {"tools": server.tool_catalog()},
-        }),
+        "tools/list" => {
+            let tools = server.mcp_tool_catalog_shared();
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {"tools": Value::Array(tools.to_vec())},
+            })
+        }
         "tools/call" => {
             if !params.get("name").is_some_and(Value::is_string)
                 || params
@@ -472,7 +479,41 @@ async fn tools_call(
     response: McpResponseOptions,
 ) -> Result<Value, Status> {
     let tool_name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-    let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
+    let empty_arguments = Value::Object(serde_json::Map::new());
+    let arguments = params.get("arguments").unwrap_or(&empty_arguments);
+
+    if let Some(config) = server.lazy_mcp_config()
+        && let Some(meta_op) = config.match_meta_tool(tool_name)
+    {
+        return match meta_op {
+            LazyMetaTool::Search => Ok(handle_lazy_search(server, &config, id, arguments)),
+            LazyMetaTool::Describe => Ok(handle_lazy_describe(server, &config, id, arguments)),
+            LazyMetaTool::Invoke => {
+                let (target_name, target_args) = match parse_lazy_invoke(&config, arguments) {
+                    Ok(parsed) => parsed,
+                    Err(status) => return Ok(error_result(id, &status)),
+                };
+                let Some(tool) = server.tool(target_name) else {
+                    return Ok(error_result(
+                        id,
+                        &Status::not_found(format!("unknown tool: {target_name}")),
+                    ));
+                };
+                dispatch_tool(
+                    server,
+                    id,
+                    tool,
+                    target_args.unwrap_or(&empty_arguments),
+                    metadata,
+                    extensions,
+                    projection,
+                    response,
+                )
+                .await
+            }
+        };
+    }
+
     let Some(tool) = server.tool(tool_name) else {
         return Ok(json!({
             "jsonrpc": "2.0",
@@ -480,8 +521,24 @@ async fn tools_call(
             "error": {"code": -32602, "message": format!("Unknown tool: {tool_name}")},
         }));
     };
+    dispatch_tool(
+        server, id, tool, arguments, metadata, extensions, projection, response,
+    )
+    .await
+}
 
-    let request = match build_dyn_request(&tool, &arguments) {
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_tool(
+    server: &Arc<Server>,
+    id: Value,
+    tool: Arc<crate::server::Tool>,
+    arguments: &Value,
+    metadata: MetadataMap,
+    extensions: Extensions,
+    projection: Option<ProjectionContext>,
+    response: McpResponseOptions,
+) -> Result<Value, Status> {
+    let request = match build_dyn_request(&tool, arguments) {
         Ok(r) => r,
         Err(s) => return Ok(error_result(id, &s)),
     };
@@ -498,7 +555,7 @@ async fn tools_call(
     if tool.server_streaming {
         return stream_tools_call(server, id, &tool.name, request, response).await;
     }
-    Ok(match server.invoke(tool_name, request).await {
+    Ok(match server.invoke(&tool.name, request).await {
         Ok(resp) => {
             let text = serialize_message(resp.get_ref());
             json!({
@@ -615,13 +672,11 @@ fn build_dyn_request(
     tool: &Arc<crate::server::Tool>,
     arguments: &Value,
 ) -> Result<DynamicMessage, Status> {
-    let bytes = serde_json::to_vec(arguments).unwrap_or_default();
-    if bytes.is_empty() || bytes == b"null" {
+    if arguments.is_null() || arguments.as_object().is_some_and(serde_json::Map::is_empty) {
         return Ok(DynamicMessage::new(tool.input_desc.clone()));
     }
-    let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
     let opts = prost_reflect::DeserializeOptions::new();
-    DynamicMessage::deserialize_with_options(tool.input_desc.clone(), &mut deserializer, &opts)
+    DynamicMessage::deserialize_with_options(tool.input_desc.clone(), arguments, &opts)
         .map_err(|e| Status::invalid_argument(format!("proto: {e}")))
 }
 

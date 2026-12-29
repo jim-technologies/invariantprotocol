@@ -16,6 +16,10 @@ resolver = "3"
 name = "invariant"
 path = "src/lib.rs"
 
+[features]
+default = ["protovalidate"]
+protovalidate = ["dep:prost-protovalidate"]
+
 # Why these deps:
 # - prost / prost-reflect: descriptor parsing + dynamic messages, mirrors what
 #   Go does with google.golang.org/protobuf/types/dynamicpb and what Python does
@@ -33,10 +37,14 @@ path = "src/lib.rs"
 # - thiserror: structured error types.
 # - parking_lot: non-poisoning RwLock keeps configuration failures local and
 #   avoids propagating lock-poison errors through every request API.
+# - prost-protovalidate: optional descriptor-driven `buf.validate` (including
+#   CEL) validation on `prost-reflect` messages, emitting `google.rpc.BadRequest`
+#   details via `tonic-types`.
 [dependencies]
 prost = "0.14"
 prost-types = "0.14"
 prost-reflect = { version = "0.16", features = ["serde", "text-format"] }
+prost-protovalidate = { version = "0.7", features = ["tonic-types"], optional = true }
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "router"] }
 http = "1"
 tonic-reflection = "0.14"
