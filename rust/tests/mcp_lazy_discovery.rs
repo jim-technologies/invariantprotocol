@@ -670,6 +670,7 @@ async fn lazy_mode_respects_pinned_tools_custom_prefix_and_visibility_filters() 
         default_search_limit: 5,
         max_describe_batch: 4,
         meta_tool_prefix: "acme_ops".into(),
+        ..Default::default()
     };
     let server = make_260_server(McpDiscoveryMode::Lazy(config), &["*.Internal*"]);
 
@@ -1076,6 +1077,435 @@ async fn lazy_invoke_executes_real_rpc_with_auth_protovalidate_streaming_and_rec
     );
     assert_eq!(direct["accountId"], "acct_1");
     assert_eq!(service.unary_calls.load(Ordering::SeqCst), 2);
+
+    task.abort();
+}
+
+#[tokio::test]
+async fn fde_mcp_hooks_extra_tools_filtering_metadata_and_relaxed_http_flags() {
+    use invariant::{McpConfig, McpTool};
+    use std::collections::BTreeMap;
+
+    #[derive(Clone)]
+    struct CallerContext {
+        caller: String,
+        role: String,
+    }
+
+    let service = AuthValidationService::default();
+    let mut extra_search_filters = BTreeMap::new();
+    extra_search_filters.insert(
+        "tier".to_string(),
+        json!({"type": "string", "enum": ["read", "write"]}),
+    );
+    let mut extra_invoke_properties = BTreeMap::new();
+    extra_invoke_properties.insert("dry_run".to_string(), json!({"type": "boolean"}));
+
+    let lazy = LazyMcpConfig {
+        meta_tool_prefix: "app_tools".into(),
+        allow_short_method_names: true,
+        include_output_schema: true,
+        enrich_protovalidate: true,
+        extra_search_filters,
+        extra_invoke_properties,
+        ..Default::default()
+    };
+
+    let extra_tool = McpTool::new(
+        "inspect_overview",
+        "Compact workspace summary.",
+        json!({"type": "object", "properties": {"limit": {"type": "integer"}}}),
+        Arc::new(|args, ctx| {
+            Box::pin(async move {
+                let caller = ctx
+                    .extensions
+                    .get::<CallerContext>()
+                    .map(|c| c.caller.clone())
+                    .unwrap_or_else(|| "anon".into());
+                Ok(json!({
+                    "caller": caller,
+                    "limit": args.get("limit").and_then(Value::as_i64).unwrap_or(10),
+                }))
+            })
+        }),
+    );
+
+    let mcp_config = McpConfig {
+        discovery_mode: McpDiscoveryMode::Lazy(lazy),
+        server_name: Some("example-service".into()),
+        server_version: Some("2.0.0".into()),
+        instructions: Some("Use app_tools_search before calling tools.".into()),
+        supported_protocol_versions: vec!["2025-11-25".into(), "2025-06-18".into()],
+        extra_tools: vec![extra_tool],
+        tool_filter: Some(Arc::new(|tool, ctx| {
+            tool.method_name != "WatchOrders"
+                || ctx
+                    .extensions
+                    .get::<CallerContext>()
+                    .is_some_and(|c| c.role == "admin")
+        })),
+        tool_metadata: Some(Arc::new(|tool| {
+            let tier = if tool.method_name == "WatchOrders" {
+                "read"
+            } else {
+                "write"
+            };
+            BTreeMap::from([("tier".into(), json!(tier))])
+        })),
+        before_invoke: Some(Arc::new(|req| {
+            Box::pin(async move {
+                if req.via_lazy_invoke
+                    && req.extra_params.get("dry_run").and_then(Value::as_bool) == Some(true)
+                {
+                    let caller = req
+                        .context
+                        .extensions
+                        .get::<CallerContext>()
+                        .map(|c| c.caller.clone())
+                        .unwrap_or_default();
+                    return Ok(Some(json!({
+                        "status": "approval_required",
+                        "tool": req.tool.name,
+                        "caller": caller,
+                    })));
+                }
+                Ok(None)
+            })
+        })),
+        result_formatter: Some(Arc::new(
+            |tool, data, _ctx| json!({"tool": tool.method_name, "data": data}),
+        )),
+        error_formatter: Some(Arc::new(|status, _ctx| {
+            Status::new(status.code(), format!("sanitized:{}", status.message()))
+        })),
+        require_event_stream_accept: false,
+        require_protocol_version_header: false,
+        response_headers: vec![
+            ("Cache-Control".into(), "no-store".into()),
+            ("X-Content-Type-Options".into(), "nosniff".into()),
+        ],
+    };
+
+    let server = Arc::new(
+        Server::from_bytes(VALIDATE_DESCRIPTOR)
+            .unwrap()
+            .with_mcp_config(mcp_config)
+            .unwrap(),
+    );
+    #[cfg(feature = "protovalidate")]
+    server.set_protovalidate(true).unwrap();
+    validate_test::register_validation_service_server(&server, service.clone()).unwrap();
+
+    let app = http_router(server).layer(axum::middleware::from_fn(
+        |mut request: axum::extract::Request, next: axum::middleware::Next| async move {
+            if let Some(caller) = request
+                .headers()
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .map(|auth| auth.strip_prefix("Bearer ").unwrap_or("anon").to_string())
+            {
+                let role = if caller == "admin" { "admin" } else { "member" };
+                request.extensions_mut().insert(CallerContext {
+                    caller: caller.clone(),
+                    role: role.to_string(),
+                });
+                request.extensions_mut().insert(TrustedPrincipal(caller));
+            }
+            next.run(request).await
+        },
+    ));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let endpoint = format!("http://{address}/mcp");
+    let client = reqwest::Client::new();
+
+    // 1. Relaxed flags still preserve Origin 403 and non-POST 405 Allow: POST.
+    let origin_rej = client
+        .post(&endpoint)
+        .header("origin", "https://evil.example")
+        .header("accept", "application/json")
+        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(origin_rej.status(), 403);
+    assert_eq!(origin_rej.headers()["cache-control"], "no-store");
+
+    let method_rej = client.get(&endpoint).send().await.unwrap();
+    assert_eq!(method_rej.status(), 405);
+    assert_eq!(method_rej.headers()["allow"], "POST");
+
+    // 2. Initialize negotiates supported version and returns custom serverInfo + instructions.
+    // Notice Accept: application/json (no text/event-stream) and NO mcp-protocol-version header!
+    let init_resp = client
+        .post(&endpoint)
+        .header("accept", "application/json")
+        .header("authorization", "Bearer alice")
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "cli", "version": "1.0"}
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(init_resp.status(), 200);
+    assert_eq!(init_resp.headers()["mcp-protocol-version"], "2025-06-18");
+    assert_eq!(init_resp.headers()["cache-control"], "no-store");
+    assert_eq!(init_resp.headers()["x-content-type-options"], "nosniff");
+    let init_json: Value = init_resp.json().await.unwrap();
+    assert_eq!(init_json["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(
+        init_json["result"]["serverInfo"],
+        json!({"name": "example-service", "version": "2.0.0"})
+    );
+    assert_eq!(
+        init_json["result"]["instructions"],
+        "Use app_tools_search before calling tools."
+    );
+
+    // 3. tools/list works WITHOUT mcp-protocol-version header and includes extra_tools + extra schemas.
+    let list_resp: Value = client
+        .post(&endpoint)
+        .header("accept", "application/json")
+        .header("authorization", "Bearer alice")
+        .json(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tools = list_resp["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "app_tools_search",
+            "app_tools_describe",
+            "app_tools_invoke",
+            "inspect_overview",
+        ]
+    );
+    assert!(tools[0]["inputSchema"]["properties"]["tier"].is_object());
+    assert!(tools[2]["inputSchema"]["properties"]["dry_run"].is_object());
+
+    // 4. Extra MCPTool receives CallerContext from Axum extensions.
+    let extra_resp: Value = client
+        .post(&endpoint)
+        .header("accept", "application/json")
+        .header("authorization", "Bearer alice")
+        .json(&mcp_call(3, "inspect_overview", json!({"limit": 5})))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        parse_tool_text_json(&extra_resp),
+        json!({"caller": "alice", "limit": 5})
+    );
+
+    // 5. tool_filter hides WatchOrders for member, exposes for admin; extra_search_filters filters by tier.
+    let member_search = parse_tool_text_json(
+        &client
+            .post(&endpoint)
+            .header("accept", "application/json")
+            .header("authorization", "Bearer alice")
+            .json(&mcp_call(4, "app_tools_search", json!({"tier": "write"})))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(member_search["total_registered"], 1);
+    assert_eq!(
+        member_search["matches"][0]["name"],
+        "validate_test.v1.ValidationService.SubmitOrder"
+    );
+    assert_eq!(member_search["matches"][0]["tier"], "write");
+
+    let admin_search = parse_tool_text_json(
+        &client
+            .post(&endpoint)
+            .header("accept", "application/json")
+            .header("authorization", "Bearer admin")
+            .json(&mcp_call(
+                5,
+                "app_tools_search",
+                json!({"query": "", "tier": "read"}),
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(admin_search["total_registered"], 2);
+    assert_eq!(
+        admin_search["matches"][0]["name"],
+        "validate_test.v1.ValidationService.WatchOrders"
+    );
+
+    // 6. _describe supports short method name, metadata, protovalidate enrichment, and outputSchema.
+    let described = parse_tool_text_json(
+        &client
+            .post(&endpoint)
+            .header("accept", "application/json")
+            .header("authorization", "Bearer alice")
+            .json(&mcp_call(
+                6,
+                "app_tools_describe",
+                json!({"tool_names": ["SubmitOrder", "WatchOrders"]}),
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(described["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(described["not_found"], json!(["WatchOrders"]));
+    let desc0 = &described["tools"][0];
+    assert_eq!(desc0["tier"], "write");
+    assert!(desc0["outputSchema"]["properties"]["accountId"].is_object());
+    assert!(desc0["outputSchema"]["properties"]["itemCount"].is_object());
+    #[cfg(feature = "protovalidate")]
+    assert_eq!(
+        desc0["inputSchema"]["properties"]["accountId"]["minLength"],
+        3
+    );
+
+    // 7. before_invoke dry_run short-circuits without executing RPC.
+    let dry_run = parse_tool_text_json(
+        &client
+            .post(&endpoint)
+            .header("accept", "application/json")
+            .header("authorization", "Bearer alice")
+            .json(&mcp_call(
+                7,
+                "app_tools_invoke",
+                json!({
+                    "tool_name": "SubmitOrder",
+                    "arguments": {
+                        "accountId": "acct_1",
+                        "side": "buy",
+                        "priority": 5,
+                        "items": [{"sku": "SKU-1", "quantity": 1}],
+                        "minPrice": 10,
+                        "maxPrice": 20
+                    },
+                    "dry_run": true
+                }),
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        dry_run,
+        json!({
+            "status": "approval_required",
+            "tool": "validate_test.v1.ValidationService.SubmitOrder",
+            "caller": "alice",
+        })
+    );
+    assert_eq!(service.unary_calls.load(Ordering::SeqCst), 0);
+
+    // 8. Normal _invoke with short method name applies result_formatter.
+    let real_call = parse_tool_text_json(
+        &client
+            .post(&endpoint)
+            .header("accept", "application/json")
+            .header("authorization", "Bearer alice")
+            .json(&mcp_call(
+                8,
+                "app_tools_invoke",
+                json!({
+                    "tool_name": "SubmitOrder",
+                    "arguments": {
+                        "accountId": "acct_1",
+                        "side": "buy",
+                        "priority": 5,
+                        "items": [{"sku": "SKU-1", "quantity": 1}],
+                        "minPrice": 10,
+                        "maxPrice": 20
+                    }
+                }),
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        real_call,
+        json!({"tool": "SubmitOrder", "data": {"accountId": "acct_1", "itemCount": 1}})
+    );
+
+    // 9. error_formatter wraps errors in meta-tools and RPC tools.
+    let bad_search: Value = client
+        .post(&endpoint)
+        .header("accept", "application/json")
+        .header("authorization", "Bearer alice")
+        .json(&mcp_call(9, "app_tools_search", json!({"unknown": 1})))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(bad_search["result"]["isError"], true);
+    assert!(
+        bad_search["result"]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("sanitized:")
+    );
+
+    // 10. Modern MCP (2026-07-28) serverInfo uses configured server_name & server_version.
+    let modern: Value = client
+        .post(&endpoint)
+        .header("accept", "application/json")
+        .header("mcp-protocol-version", "2026-07-28")
+        .header("mcp-method", "server/discover")
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "server/discover",
+            "params": {
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                    "io.modelcontextprotocol/clientCapabilities": {}
+                }
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        modern["result"]["_meta"]["io.modelcontextprotocol/serverInfo"],
+        json!({"name": "example-service", "version": "2.0.0"})
+    );
 
     task.abort();
 }

@@ -1039,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "invariant-protocol"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "async-stream",
  "axum",
@@ -1071,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "invariant-protocol-codegen"
-version = "0.18.0"
+version = "0.18.1"
 dependencies = [
  "heck",
  "prost",

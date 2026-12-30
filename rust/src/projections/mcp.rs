@@ -10,7 +10,8 @@
 
 use crate::errors::error_payload;
 use crate::projections::mcp_discovery::{
-    self, LazyMetaTool, handle_lazy_describe, handle_lazy_search, parse_lazy_invoke,
+    self, LazyMetaTool, McpCallContext, McpInvokeRequest, handle_lazy_describe, handle_lazy_search,
+    parse_lazy_invoke, resolve_visible_tool,
 };
 use crate::server::{ProjectionContext, Server};
 use http::Extensions;
@@ -18,7 +19,7 @@ pub use mcp_discovery::{LazyMcpConfig, McpDiscoveryMode};
 use parking_lot::Mutex;
 use prost_reflect::{DynamicMessage, SerializeOptions};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -321,22 +322,57 @@ pub(crate) async fn mcp_dispatch_with_context(
             if !valid_initialize_params(&params) {
                 return Ok(Some(invalid_params(id)));
             }
+            let mcp_cfg = server.mcp_config();
+            let requested = params
+                .get("protocolVersion")
+                .and_then(Value::as_str)
+                .unwrap_or(MCP_PROTOCOL_VERSION);
+            let negotiated = if mcp_cfg
+                .supported_protocol_versions
+                .iter()
+                .any(|v| v == requested)
+            {
+                requested.to_string()
+            } else {
+                mcp_cfg
+                    .supported_protocol_versions
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| MCP_PROTOCOL_VERSION.to_string())
+            };
+            let mut result = json!({
+                "protocolVersion": negotiated,
+                "capabilities": {"tools": {}},
+                "serverInfo": {
+                    "name": server.mcp_server_name(),
+                    "version": server.mcp_server_version(),
+                },
+            });
+            if let Some(instructions) = mcp_cfg.instructions.as_deref().filter(|s| !s.is_empty())
+                && let Some(obj) = result.as_object_mut()
+            {
+                obj.insert(
+                    "instructions".into(),
+                    Value::String(instructions.to_string()),
+                );
+            }
             json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "result": {
-                    "protocolVersion": MCP_PROTOCOL_VERSION,
-                    "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "invariant-protocol", "version": env!("CARGO_PKG_VERSION")},
-                }
+                "result": result,
             })
         }
         "tools/list" => {
-            let tools = server.mcp_tool_catalog_shared();
+            let call_ctx = McpCallContext {
+                metadata,
+                extensions,
+                projection,
+            };
+            let tools = server.mcp_tool_catalog_with_context(&call_ctx);
             json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "result": {"tools": Value::Array(tools.to_vec())},
+                "result": {"tools": Value::Array(tools)},
             })
         }
         "tools/call" => {
@@ -481,32 +517,72 @@ async fn tools_call(
     let tool_name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let empty_arguments = Value::Object(serde_json::Map::new());
     let arguments = params.get("arguments").unwrap_or(&empty_arguments);
+    let call_ctx = McpCallContext {
+        metadata,
+        extensions,
+        projection,
+    };
+
+    if let Some(extra_tool) = server.mcp_extra_tool(tool_name) {
+        return Ok(
+            match (extra_tool.handler)(arguments.clone(), call_ctx.clone()).await {
+                Ok(outcome) => {
+                    let text = match outcome {
+                        Value::String(s) => s,
+                        other => serde_json::to_string(&other).unwrap_or_default(),
+                    };
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {"content": [{"type": "text", "text": text}]},
+                    })
+                }
+                Err(status) => {
+                    let formatted = server.format_mcp_error(&status, &call_ctx);
+                    error_result(id, &formatted)
+                }
+            },
+        );
+    }
 
     if let Some(config) = server.lazy_mcp_config()
         && let Some(meta_op) = config.match_meta_tool(tool_name)
     {
         return match meta_op {
-            LazyMetaTool::Search => Ok(handle_lazy_search(server, &config, id, arguments)),
-            LazyMetaTool::Describe => Ok(handle_lazy_describe(server, &config, id, arguments)),
+            LazyMetaTool::Search => Ok(handle_lazy_search(
+                server, &config, id, arguments, &call_ctx,
+            )),
+            LazyMetaTool::Describe => Ok(handle_lazy_describe(
+                server, &config, id, arguments, &call_ctx,
+            )),
             LazyMetaTool::Invoke => {
-                let (target_name, target_args) = match parse_lazy_invoke(&config, arguments) {
+                let parsed = match parse_lazy_invoke(&config, arguments) {
                     Ok(parsed) => parsed,
-                    Err(status) => return Ok(error_result(id, &status)),
+                    Err(status) => {
+                        let formatted = server.format_mcp_error(&status, &call_ctx);
+                        return Ok(error_result(id, &formatted));
+                    }
                 };
-                let Some(tool) = server.tool(target_name) else {
-                    return Ok(error_result(
-                        id,
-                        &Status::not_found(format!("unknown tool: {target_name}")),
-                    ));
+                let tool = match resolve_visible_tool(
+                    server,
+                    parsed.tool_name,
+                    config.allow_short_method_names,
+                    &call_ctx,
+                ) {
+                    Ok(tool) => tool,
+                    Err(status) => {
+                        let formatted = server.format_mcp_error(&status, &call_ctx);
+                        return Ok(error_result(id, &formatted));
+                    }
                 };
                 dispatch_tool(
                     server,
                     id,
                     tool,
-                    target_args.unwrap_or(&empty_arguments),
-                    metadata,
-                    extensions,
-                    projection,
+                    parsed.arguments.unwrap_or(&empty_arguments),
+                    call_ctx,
+                    parsed.extra_params,
+                    true,
                     response,
                 )
                 .await
@@ -514,6 +590,7 @@ async fn tools_call(
         };
     }
 
+    let mcp_cfg = server.mcp_config();
     let Some(tool) = server.tool(tool_name) else {
         return Ok(json!({
             "jsonrpc": "2.0",
@@ -521,8 +598,24 @@ async fn tools_call(
             "error": {"code": -32602, "message": format!("Unknown tool: {tool_name}")},
         }));
     };
+    if let Some(filter) = &mcp_cfg.tool_filter
+        && !filter(&tool, &call_ctx)
+    {
+        return Ok(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": {"code": -32602, "message": format!("Unknown tool: {tool_name}")},
+        }));
+    }
     dispatch_tool(
-        server, id, tool, arguments, metadata, extensions, projection, response,
+        server,
+        id,
+        tool,
+        arguments,
+        call_ctx,
+        BTreeMap::new(),
+        false,
+        response,
     )
     .await
 }
@@ -533,38 +626,77 @@ async fn dispatch_tool(
     id: Value,
     tool: Arc<crate::server::Tool>,
     arguments: &Value,
-    metadata: MetadataMap,
-    extensions: Extensions,
-    projection: Option<ProjectionContext>,
+    call_ctx: McpCallContext,
+    extra_params: BTreeMap<String, Value>,
+    via_lazy_invoke: bool,
     response: McpResponseOptions,
 ) -> Result<Value, Status> {
-    let request = match build_dyn_request(&tool, arguments) {
+    let dyn_req = match build_dyn_request(&tool, arguments) {
         Ok(r) => r,
-        Err(s) => return Ok(error_result(id, &s)),
+        Err(s) => {
+            let formatted = server.format_mcp_error(&s, &call_ctx);
+            return Ok(error_result(id, &formatted));
+        }
     };
 
-    let mut request = Request::new(request);
-    *request.metadata_mut() = metadata;
-    *request.extensions_mut() = extensions.clone();
-    if let Some(projection) = projection {
+    let mcp_cfg = server.mcp_config();
+    if let Some(before_invoke) = &mcp_cfg.before_invoke {
+        let invoke_req = McpInvokeRequest {
+            tool: tool.clone(),
+            request: dyn_req.clone(),
+            arguments: arguments.clone(),
+            extra_params,
+            context: call_ctx.clone(),
+            via_lazy_invoke,
+        };
+        match before_invoke(invoke_req).await {
+            Ok(Some(short_circuit)) => {
+                let text = serde_json::to_string(&short_circuit).unwrap_or_default();
+                return Ok(json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {"content": [{"type": "text", "text": text}]},
+                }));
+            }
+            Ok(None) => {}
+            Err(status) => {
+                let formatted = server.format_mcp_error(&status, &call_ctx);
+                return Ok(error_result(id, &formatted));
+            }
+        }
+    }
+
+    let mut request = Request::new(dyn_req);
+    *request.metadata_mut() = call_ctx.metadata.clone();
+    *request.extensions_mut() = call_ctx.extensions.clone();
+    if let Some(projection) = &call_ctx.projection {
         if let Some(remaining) = projection.remaining() {
             request.set_timeout(remaining);
         }
-        request.extensions_mut().insert(projection);
+        request.extensions_mut().insert(projection.clone());
     }
     if tool.server_streaming {
-        return stream_tools_call(server, id, &tool.name, request, response).await;
+        return stream_tools_call(server, id, &tool.name, request, &call_ctx, response).await;
     }
     Ok(match server.invoke(&tool.name, request).await {
         Ok(resp) => {
-            let text = serialize_message(resp.get_ref());
+            let text = if let Some(formatter) = &mcp_cfg.result_formatter {
+                let raw_json = serialize_message_value(resp.get_ref());
+                let formatted = formatter(&tool, raw_json, &call_ctx);
+                serde_json::to_string(&formatted).unwrap_or_default()
+            } else {
+                serialize_message(resp.get_ref())
+            };
             json!({
                 "jsonrpc": "2.0",
                 "id": id,
                 "result": {"content": [{"type": "text", "text": text}]},
             })
         }
-        Err(s) => error_result(id, &s),
+        Err(s) => {
+            let formatted = server.format_mcp_error(&s, &call_ctx);
+            error_result(id, &formatted)
+        }
     })
 }
 
@@ -573,6 +705,7 @@ async fn stream_tools_call(
     id: Value,
     tool_name: &str,
     request: Request<DynamicMessage>,
+    call_ctx: &McpCallContext,
     response: McpResponseOptions,
 ) -> Result<Value, Status> {
     use futures::StreamExt;
@@ -599,7 +732,10 @@ async fn stream_tools_call(
     }
     let mut stream = match server.invoke_stream(tool_name, request).await {
         Ok(response) => response.into_inner(),
-        Err(status) => return Ok(error_result(id, &status)),
+        Err(status) => {
+            let formatted = server.format_mcp_error(&status, call_ctx);
+            return Ok(error_result(id, &formatted));
+        }
     };
     let mut content: Vec<Value> = Vec::new();
     while let Some(item) = stream.next().await {
@@ -625,14 +761,15 @@ async fn stream_tools_call(
                 }
             }
             Err(s) => {
-                content.push(json!({"type": "text", "text": s.message()}));
+                let formatted = server.format_mcp_error(&s, call_ctx);
+                content.push(json!({"type": "text", "text": formatted.message()}));
                 let response = json!({
                     "jsonrpc": "2.0",
                     "id": id,
                     "result": {
                         "content": content,
                         "isError": true,
-                        "error": error_payload(&s),
+                        "error": error_payload(&formatted),
                     },
                 });
                 return bounded_mcp_stream_response(response, max_response_bytes);
@@ -686,6 +823,16 @@ fn serialize_message(msg: &DynamicMessage) -> String {
     let mut ser = serde_json::Serializer::pretty(&mut buf);
     let _ = msg.serialize_with_options(&mut ser, &opts);
     String::from_utf8(buf).unwrap_or_default()
+}
+
+fn serialize_message_value(msg: &DynamicMessage) -> Value {
+    let opts = SerializeOptions::new();
+    let mut buf = Vec::with_capacity(128);
+    let mut ser = serde_json::Serializer::new(&mut buf);
+    if msg.serialize_with_options(&mut ser, &opts).is_err() {
+        return json!({});
+    }
+    serde_json::from_slice(&buf).unwrap_or_else(|_| json!({}))
 }
 
 pub(crate) fn error_result(id: Value, err: &Status) -> Value {

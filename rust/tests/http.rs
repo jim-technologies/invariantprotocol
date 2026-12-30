@@ -1599,6 +1599,7 @@ async fn http_router_options_emit_configured_unprefixed_error_headers() {
     let options = HttpRouterOptions {
         enable_mcp: true,
         unprefixed_error_headers: vec!["acme-idempotency-outcome".into(), "content-type".into()],
+        ..Default::default()
     };
     let (url, task) = start_http_with_options(registered_server(service), options).await;
     let client = reqwest::Client::new();
@@ -1681,5 +1682,145 @@ async fn default_http_router_preserves_mcp_and_trailer_prefixed_error_headers() 
     assert!(!response.headers().contains_key("acme-idempotency-outcome"));
     assert_eq!(response.headers()["trailer-acme-error-id"], "error-5");
     assert!(!response.headers().contains_key("acme-error-id"));
+    task.abort();
+}
+
+#[tokio::test]
+async fn http_router_options_can_disable_default_health_and_catalog_routes() {
+    let options = HttpRouterOptions {
+        enable_default_health_routes: false,
+        ..Default::default()
+    };
+    let (url, task) =
+        start_http_with_options(registered_server(TestGreetService::default()), options).await;
+    let client = reqwest::Client::new();
+
+    for omitted in [
+        "/",
+        "/__invariant/tools",
+        "/__invariant/descriptor.binpb",
+        "/healthz",
+        "/readyz",
+    ] {
+        let resp = client.get(format!("{url}{omitted}")).send().await.unwrap();
+        assert_eq!(resp.status(), 404, "expected 404 for omitted {omitted}");
+    }
+
+    // ConnectRPC, REST transcoding, and MCP remain mounted.
+    let rpc = client
+        .post(format!("{url}/greet.v1.GreetService/Greet"))
+        .json(&json!({"name": "Ada"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rpc.status(), 200);
+    assert_eq!(
+        rpc.json::<serde_json::Value>().await.unwrap()["message"],
+        "Hi Ada"
+    );
+
+    let rest = client
+        .get(format!("{url}/v1/greet/Ada"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rest.status(), 200);
+    assert_eq!(
+        rest.json::<serde_json::Value>().await.unwrap()["message"],
+        "Hi Ada"
+    );
+
+    let mcp = client
+        .post(format!("{url}/mcp"))
+        .header("content-type", "application/json")
+        .header("accept", "application/json, text/event-stream")
+        .json(&mcp_initialize("2025-11-25"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(mcp.status(), 200);
+    task.abort();
+}
+
+#[tokio::test]
+async fn http_router_error_sanitizer_redacts_unary_stream_rest_and_not_found_errors() {
+    let service = TestGreetService::default()
+        .with_greet(|_| async {
+            Err(Status::internal(
+                "postgres://secret_user:secret_pass@db.internal:5432/prod",
+            ))
+        })
+        .with_stream(|_| async {
+            let stream =
+                futures::stream::iter([Err(Status::internal("internal stream DSN leaked"))]);
+            Ok(Response::new(Box::pin(stream) as BoxResponseStream<_>))
+        });
+
+    let options = HttpRouterOptions {
+        error_sanitizer: Some(Arc::new(|status| {
+            if status.code() == Code::Internal {
+                Status::internal("internal server error")
+            } else {
+                Status::new(status.code(), format!("sanitized: {}", status.message()))
+            }
+        })),
+        ..Default::default()
+    };
+    let (url, task) = start_http_with_options(registered_server(service), options).await;
+    let client = reqwest::Client::new();
+
+    // 1. Connect unary error is sanitized.
+    let unary = client
+        .post(format!("{url}/greet.v1.GreetService/Greet"))
+        .json(&json!({"name": "Ada"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unary.status(), 500);
+    let unary_body: serde_json::Value = unary.json().await.unwrap();
+    assert_eq!(unary_body["code"], "internal");
+    assert_eq!(unary_body["message"], "internal server error");
+
+    // 2. Transcoded REST error is sanitized.
+    let rest = client
+        .get(format!("{url}/v1/greet/Ada"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rest.status(), 500);
+    let rest_body: serde_json::Value = rest.json().await.unwrap();
+    assert_eq!(rest_body["code"], "internal");
+    assert_eq!(rest_body["message"], "internal server error");
+
+    // 3. Connect server-streaming mid-stream error is sanitized.
+    let req_bytes = br#"{"name":"Ada","count":1}"#;
+    let mut envelope = Vec::with_capacity(5 + req_bytes.len());
+    envelope.push(0);
+    envelope.extend_from_slice(&(req_bytes.len() as u32).to_be_bytes());
+    envelope.extend_from_slice(req_bytes);
+    let stream_resp = client
+        .post(format!("{url}/greet.v1.GreetService/StreamGreet"))
+        .header("content-type", "application/connect+json")
+        .body(envelope)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream_resp.status(), 200);
+    let raw = stream_resp.bytes().await.unwrap();
+    assert!(raw.len() > 5);
+    assert_eq!(raw[0], 0x02);
+    let end: serde_json::Value = serde_json::from_slice(&raw[5..]).unwrap();
+    assert_eq!(end["error"]["code"], "internal");
+    assert_eq!(end["error"]["message"], "internal server error");
+
+    // 4. 404 Not Found passes through sanitizer too.
+    let missing = client
+        .get(format!("{url}/v1/does-not-exist"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+    let missing_body: serde_json::Value = missing.json().await.unwrap();
+    assert_eq!(missing_body["message"], "sanitized: not found");
     task.abort();
 }

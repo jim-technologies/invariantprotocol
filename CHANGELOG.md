@@ -10,8 +10,26 @@ but never silent wire-behavior regressions.
 
 ## [Unreleased]
 
-- Update the locked Rust serde_json dependency to 1.0.157.
+## v0.18.1 — 2026-12-30
 
+### Added
+
+- Add AIP-127 `google.api.http` REST transcoding in Rust and Python, including
+  path-template binding, query/body decoding, and pure-ASGI composition.
+- Add FDE `/mcp` lifecycle hooks, `enable_default_health_routes`, and
+  `HttpErrorSanitizer` in Rust HTTP and MCP projections.
+- Add opt-in 3-tier lazy MCP tool discovery with BM25 search, OpenAPI 3.1 JSON
+  and `llms.txt` Markdown projections, and opt-in `protovalidate` request
+  validation across Rust dispatch paths.
+- Add logical `DATE` support, comment normalization, Iceberg v2/v3 profiles,
+  and `polars_schema()` in the data-contract bridge.
+
+### Changed
+
+- Replace hardcoded observer header handling with
+  `ChannelOptions.observer_headers`, forward `ProjectionContext` in the CLI,
+  and harden `/mcp` HTTP diagnostics.
+- Update the locked Rust `serde_json` dependency to 1.0.157.
 - Remove the Git-history credential scan from the dependency audit.
 
 ## v0.18.0 — 2026-12-04

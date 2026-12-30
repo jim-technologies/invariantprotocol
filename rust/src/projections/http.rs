@@ -11,6 +11,10 @@
 //! beside canonical Prost/Tonic services.
 
 use crate::errors::{error_payload, http_status};
+use crate::projections::http_transcoding::{
+    HttpTranscoder, MatchedHTTPRoute, TranscodeError, TranscodedResponse,
+    decode_transcoded_request, encode_transcoded_response,
+};
 use crate::projections::mcp::{self, McpProgress, McpResponseOptions};
 use crate::projections::mcp_http_modern as modern_mcp;
 use crate::server::{ProjectionContext, ProjectionGuard, Server, Tool};
@@ -46,23 +50,69 @@ pub const CONNECT_TIMEOUT_HEADER: &str = "connect-timeout-ms";
 const CONNECT_CONTROL_MAX: usize = 1024 * 1024;
 const RESOURCE_EXHAUSTED_END_STREAM: &[u8] = br#"{"error":{"code":"resource_exhausted"}}"#;
 
+/// Application-provided hook invoked before serializing an HTTP/Connect error.
+pub type HttpErrorSanitizer = Arc<dyn Fn(&Status) -> Status + Send + Sync>;
+
 /// Options controlling the HTTP/Connect router mounted by
 /// [`http_router_with_options`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct HttpRouterOptions {
     /// Mount the MCP Streamable HTTP endpoint at `/mcp`. Defaults to `true`.
     pub enable_mcp: bool,
+    /// Mount built-in `/`, `/__invariant/tools`, `/__invariant/descriptor.binpb`,
+    /// `/healthz`, and `/readyz` routes. Defaults to `true`.
+    pub enable_default_health_routes: bool,
+    /// Mount native `google.api.http` REST transcoding routes from descriptors.
+    /// Defaults to `true`.
+    pub http_transcoding: bool,
+    /// Emit and accept proto snake_case field names on transcoded REST JSON
+    /// payloads instead of lowerCamelCase ProtoJSON names. Defaults to `false`.
+    pub preserve_proto_field_names: bool,
+    /// Silently ignore unknown query parameters on transcoded REST calls instead
+    /// of returning `400 invalid_argument`. Defaults to `false`.
+    pub ignore_unknown_query_params: bool,
     /// Lowercase header names to emit without the `"trailer-"` prefix on unary
     /// Connect HTTP error responses when present in `tonic::Status::metadata()`.
     pub unprefixed_error_headers: Vec<String>,
+    /// Optional hook to sanitize `tonic::Status` before HTTP/Connect error
+    /// serialization.
+    pub error_sanitizer: Option<HttpErrorSanitizer>,
 }
 
 impl Default for HttpRouterOptions {
     fn default() -> Self {
         Self {
             enable_mcp: true,
+            enable_default_health_routes: true,
+            http_transcoding: true,
+            preserve_proto_field_names: false,
+            ignore_unknown_query_params: false,
             unprefixed_error_headers: Vec::new(),
+            error_sanitizer: None,
         }
+    }
+}
+
+impl std::fmt::Debug for HttpRouterOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpRouterOptions")
+            .field("enable_mcp", &self.enable_mcp)
+            .field(
+                "enable_default_health_routes",
+                &self.enable_default_health_routes,
+            )
+            .field("http_transcoding", &self.http_transcoding)
+            .field(
+                "preserve_proto_field_names",
+                &self.preserve_proto_field_names,
+            )
+            .field(
+                "ignore_unknown_query_params",
+                &self.ignore_unknown_query_params,
+            )
+            .field("unprefixed_error_headers", &self.unprefixed_error_headers)
+            .field("has_error_sanitizer", &self.error_sanitizer.is_some())
+            .finish()
     }
 }
 
@@ -70,6 +120,10 @@ impl Default for HttpRouterOptions {
 struct HttpRouterState {
     server: Arc<Server>,
     unprefixed_error_headers: Arc<BTreeSet<String>>,
+    error_sanitizer: Option<HttpErrorSanitizer>,
+    transcoder: Option<Arc<HttpTranscoder>>,
+    preserve_proto_field_names: bool,
+    ignore_unknown_query_params: bool,
     openapi_json: Option<Bytes>,
     llms_txt: Option<Bytes>,
 }
@@ -84,12 +138,15 @@ pub fn http_router(server: Arc<Server>) -> Router {
 /// any prefix via `Router::nest`.
 pub fn http_router_with_options(server: Arc<Server>, options: HttpRouterOptions) -> Router {
     server.freeze();
-    let mut router = Router::new()
-        .route("/", get(catalog_handler))
-        .route("/__invariant/tools", get(catalog_handler))
-        .route("/__invariant/descriptor.binpb", get(descriptor_handler))
-        .route("/healthz", get(health_handler))
-        .route("/readyz", get(health_handler));
+    let mut router = Router::new();
+    if options.enable_default_health_routes {
+        router = router
+            .route("/", get(catalog_handler))
+            .route("/__invariant/tools", get(catalog_handler))
+            .route("/__invariant/descriptor.binpb", get(descriptor_handler))
+            .route("/healthz", get(health_handler))
+            .route("/readyz", get(health_handler));
+    }
 
     let (openapi_json, llms_txt) = if let Some(docs_config) = server.docs_config() {
         router = router
@@ -111,6 +168,12 @@ pub fn http_router_with_options(server: Arc<Server>, options: HttpRouterOptions)
         router = router.route(&path, post(tool_handler));
     }
 
+    let transcoder = if options.http_transcoding {
+        HttpTranscoder::from_server(&server).ok().map(Arc::new)
+    } else {
+        None
+    };
+
     let state = HttpRouterState {
         server,
         unprefixed_error_headers: Arc::new(
@@ -120,11 +183,15 @@ pub fn http_router_with_options(server: Arc<Server>, options: HttpRouterOptions)
                 .map(|header| header.to_ascii_lowercase())
                 .collect(),
         ),
+        error_sanitizer: options.error_sanitizer,
+        transcoder,
+        preserve_proto_field_names: options.preserve_proto_field_names,
+        ignore_unknown_query_params: options.ignore_unknown_query_params,
         openapi_json,
         llms_txt,
     };
 
-    router.fallback(not_found).with_state(state)
+    router.fallback(fallback_handler).with_state(state)
 }
 
 /// Bind a `TcpListener` and serve forever. Honours ctx via tokio cancellation —
@@ -161,7 +228,7 @@ async fn health_handler() -> impl IntoResponse {
 
 async fn openapi_handler(State(state): State<HttpRouterState>) -> Response {
     let Some(bytes) = state.openapi_json else {
-        return not_found().await.into_response();
+        return not_found_response(&state).into_response();
     };
     (
         StatusCode::OK,
@@ -182,7 +249,7 @@ async fn openapi_handler(State(state): State<HttpRouterState>) -> Response {
 
 async fn llms_txt_handler(State(state): State<HttpRouterState>) -> Response {
     let Some(bytes) = state.llms_txt else {
-        return not_found().await.into_response();
+        return not_found_response(&state).into_response();
     };
     (
         StatusCode::OK,
@@ -201,22 +268,357 @@ async fn llms_txt_handler(State(state): State<HttpRouterState>) -> Response {
         .into_response()
 }
 
-async fn not_found() -> impl IntoResponse {
-    error_response(&Status::not_found("not found"))
+fn not_found_response(state: &HttpRouterState) -> Response {
+    error_response_with_options(
+        &Status::not_found("not found"),
+        state.server.max_unary_response_bytes(),
+        Some(&state.unprefixed_error_headers),
+        state.error_sanitizer.as_ref(),
+    )
+}
+
+async fn fallback_handler(State(state): State<HttpRouterState>, req: Request) -> Response {
+    if let Some(transcoder) = &state.transcoder {
+        let method = req.method().as_str();
+        let path = req.uri().path();
+        let (matched, allowed) = transcoder.match_route(method, path, true);
+        if let Some(matched) = matched {
+            return transcoded_rest_handler(state, matched, req).await;
+        }
+        if !allowed.is_empty() {
+            return (
+                StatusCode::METHOD_NOT_ALLOWED,
+                [(header::ALLOW, allowed.join(", "))],
+            )
+                .into_response();
+        }
+    }
+    not_found_response(&state)
+}
+
+async fn transcoded_rest_handler(
+    state: HttpRouterState,
+    matched: MatchedHTTPRoute,
+    req: Request,
+) -> Response {
+    let server = state.server.clone();
+    let rule = matched.rule;
+    let tool = matched.tool;
+    let path_params = matched.path_params;
+    let headers = req.headers().clone();
+    let limits = server.http_limits(&tool);
+    let query_string = req.uri().query().unwrap_or_default().to_string();
+
+    let content_encoding = headers
+        .get(header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if !content_encoding.is_empty() && content_encoding != "identity" {
+        return error_response_with_options(
+            &Status::unimplemented(format!(
+                "Content-Encoding {content_encoding:?} is not supported"
+            )),
+            limits.unary_response,
+            Some(&state.unprefixed_error_headers),
+            state.error_sanitizer.as_ref(),
+        );
+    }
+
+    let timeout = match parse_connect_timeout(&headers) {
+        Ok(timeout) => timeout,
+        Err(status) => {
+            return error_response_with_options(
+                &status,
+                limits.unary_response,
+                Some(&state.unprefixed_error_headers),
+                state.error_sanitizer.as_ref(),
+            );
+        }
+    };
+    let projection = ProjectionContext::new(timeout);
+    let guard = ProjectionGuard::new(projection.clone());
+    let mut req = req;
+    let extensions = std::mem::take(req.extensions_mut());
+
+    let max_req = if tool.server_streaming {
+        limits.stream_request
+    } else {
+        limits.unary_request
+    };
+    let body = if rule.body.is_empty() {
+        Bytes::new()
+    } else {
+        match until_projection_deadline(&projection, read_limited_body(req, max_req)).await {
+            Ok(b) => b,
+            Err(s) => {
+                return error_response_with_options(
+                    &s,
+                    limits.unary_response,
+                    Some(&state.unprefixed_error_headers),
+                    state.error_sanitizer.as_ref(),
+                );
+            }
+        }
+    };
+
+    let ct = content_type(&headers);
+    let dyn_req = match decode_transcoded_request(
+        &rule,
+        &tool,
+        &path_params,
+        &query_string,
+        &body,
+        ct.as_deref(),
+        state.ignore_unknown_query_params,
+    ) {
+        Ok(req_msg) => req_msg,
+        Err(TranscodeError::UnsupportedMediaType(msg)) => {
+            return unsupported_media_type_response(
+                &msg,
+                limits.unary_response,
+                state.error_sanitizer.as_ref(),
+            );
+        }
+        Err(TranscodeError::Status(status)) => {
+            return error_response_with_options(
+                &status,
+                limits.unary_response,
+                Some(&state.unprefixed_error_headers),
+                state.error_sanitizer.as_ref(),
+            );
+        }
+    };
+
+    let request = projection_request(&server, &headers, extensions, projection.clone(), dyn_req);
+
+    if tool.server_streaming {
+        let use_sse = accepts_media_type(&headers, "text/event-stream");
+        let resp_ct = if use_sse {
+            "text/event-stream"
+        } else {
+            "application/x-ndjson"
+        };
+        let response =
+            match until_projection_deadline(&projection, server.invoke_stream(&tool.name, request))
+                .await
+            {
+                Ok(response) => response,
+                Err(status) => {
+                    return error_response_with_options(
+                        &status,
+                        limits.unary_response,
+                        Some(&state.unprefixed_error_headers),
+                        state.error_sanitizer.as_ref(),
+                    );
+                }
+            };
+        let (metadata, stream, _) = response.into_parts();
+        let body_stream = build_rest_stream(
+            stream,
+            rule,
+            use_sse,
+            state.preserve_proto_field_names,
+            projection,
+            limits.stream_response,
+            state.error_sanitizer.clone(),
+            guard,
+        );
+        let mut builder = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, resp_ct);
+        if use_sse {
+            builder = builder
+                .header(header::CACHE_CONTROL, "no-store")
+                .header("x-accel-buffering", "no");
+        }
+        let mut response = builder
+            .body(axum::body::Body::from_stream(body_stream))
+            .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "").into_response());
+        append_response_metadata(response.headers_mut(), &metadata, false, None);
+        return response;
+    }
+
+    let _guard = guard;
+    let resp = until_projection_deadline(&projection, server.invoke(&tool.name, request)).await;
+    match resp {
+        Ok(response) => {
+            let (metadata, msg, _) = response.into_parts();
+            match encode_transcoded_response(&rule, &msg, state.preserve_proto_field_names) {
+                Ok(TranscodedResponse::HttpBody { content_type, data }) => {
+                    if limits.unary_response > 0 && data.len() > limits.unary_response {
+                        return error_response_with_options(
+                            &Status::resource_exhausted(format!(
+                                "unary response exceeds {} byte limit",
+                                limits.unary_response
+                            )),
+                            limits.unary_response,
+                            Some(&state.unprefixed_error_headers),
+                            state.error_sanitizer.as_ref(),
+                        );
+                    }
+                    let mut response = Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, content_type)
+                        .body(axum::body::Body::from(data))
+                        .unwrap_or_else(|_| {
+                            (StatusCode::INTERNAL_SERVER_ERROR, "").into_response()
+                        });
+                    append_response_metadata(response.headers_mut(), &metadata, false, None);
+                    response
+                }
+                Ok(TranscodedResponse::Json(bytes)) => {
+                    if limits.unary_response > 0 && bytes.len() > limits.unary_response {
+                        return error_response_with_options(
+                            &Status::resource_exhausted(format!(
+                                "unary response exceeds {} byte limit",
+                                limits.unary_response
+                            )),
+                            limits.unary_response,
+                            Some(&state.unprefixed_error_headers),
+                            state.error_sanitizer.as_ref(),
+                        );
+                    }
+                    let mut response = (
+                        StatusCode::OK,
+                        [(
+                            header::CONTENT_TYPE,
+                            HeaderValue::from_static(CONTENT_TYPE_JSON),
+                        )],
+                        bytes,
+                    )
+                        .into_response();
+                    append_response_metadata(response.headers_mut(), &metadata, false, None);
+                    response
+                }
+                Err(status) => error_response_with_options(
+                    &status,
+                    limits.unary_response,
+                    Some(&state.unprefixed_error_headers),
+                    state.error_sanitizer.as_ref(),
+                ),
+            }
+        }
+        Err(status) => error_response_with_options(
+            &status,
+            limits.unary_response,
+            Some(&state.unprefixed_error_headers),
+            state.error_sanitizer.as_ref(),
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_rest_stream(
+    mut messages: futures::stream::BoxStream<'static, Result<DynamicMessage, Status>>,
+    rule: crate::projections::http_transcoding::HttpTranscodingRule,
+    use_sse: bool,
+    preserve_proto_field_names: bool,
+    projection: ProjectionContext,
+    max_response_bytes: usize,
+    error_sanitizer: Option<HttpErrorSanitizer>,
+    _guard: ProjectionGuard,
+) -> futures::stream::BoxStream<'static, Result<Bytes, std::io::Error>> {
+    use futures::StreamExt;
+    Box::pin(async_stream::stream! {
+        loop {
+            let item = match until_projection_deadline(
+                &projection,
+                async { Ok(messages.next().await) },
+            )
+            .await
+            {
+                Ok(item) => item,
+                Err(err) => {
+                    yield Ok(rest_stream_error_chunk(&err, use_sse, error_sanitizer.as_ref()));
+                    break;
+                }
+            };
+            match item {
+                None => break,
+                Some(Ok(msg)) => {
+                    let bytes = match encode_transcoded_response(&rule, &msg, preserve_proto_field_names) {
+                        Ok(TranscodedResponse::Json(bytes)) => bytes,
+                        Ok(TranscodedResponse::HttpBody { data, .. }) => data,
+                        Err(err) => {
+                            yield Ok(rest_stream_error_chunk(&err, use_sse, error_sanitizer.as_ref()));
+                            break;
+                        }
+                    };
+                    if max_response_bytes > 0 && bytes.len() > max_response_bytes {
+                        let err = Status::resource_exhausted(format!(
+                            "encoded stream response message exceeds {max_response_bytes} byte limit"
+                        ));
+                        yield Ok(rest_stream_error_chunk(&err, use_sse, error_sanitizer.as_ref()));
+                        break;
+                    }
+                    let mut out = Vec::with_capacity(bytes.len() + 24);
+                    if use_sse {
+                        out.extend_from_slice(b"event: message\ndata: ");
+                        out.extend_from_slice(&bytes);
+                        out.extend_from_slice(b"\n\n");
+                    } else {
+                        out.extend_from_slice(&bytes);
+                        out.push(b'\n');
+                    }
+                    yield Ok(Bytes::from(out));
+                }
+                Some(Err(err)) => {
+                    yield Ok(rest_stream_error_chunk(&err, use_sse, error_sanitizer.as_ref()));
+                    break;
+                }
+            }
+        }
+    })
+}
+
+fn rest_stream_error_chunk(
+    status: &Status,
+    use_sse: bool,
+    sanitizer: Option<&HttpErrorSanitizer>,
+) -> Bytes {
+    let sanitized = sanitize_status(sanitizer, status);
+    let payload = serde_json::to_vec(&json!({"error": error_payload(sanitized.as_ref())}))
+        .unwrap_or_default();
+    let mut out = Vec::with_capacity(payload.len() + 20);
+    if use_sse {
+        out.extend_from_slice(b"event: error\ndata: ");
+        out.extend_from_slice(&payload);
+        out.extend_from_slice(b"\n\n");
+    } else {
+        out.extend_from_slice(&payload);
+        out.push(b'\n');
+    }
+    Bytes::from(out)
 }
 
 async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request) -> Response {
     let server = state.server;
+    let mcp_cfg = server.mcp_config();
+    let mcp_headers = build_mcp_response_headers(&mcp_cfg.response_headers);
+    let sanitizer = state.error_sanitizer.as_ref();
+
     if req.headers().contains_key(header::ORIGIN) {
-        return (StatusCode::FORBIDDEN, "").into_response();
+        return attach_mcp_headers((StatusCode::FORBIDDEN, "").into_response(), &mcp_headers);
     }
     if req.method() != Method::POST {
-        return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response();
+        return attach_mcp_headers(
+            (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "POST")]).into_response(),
+            &mcp_headers,
+        );
     }
-    if !accepts_media_type(req.headers(), CONTENT_TYPE_JSON)
-        || !accepts_media_type(req.headers(), "text/event-stream")
-    {
-        return (StatusCode::NOT_ACCEPTABLE, "").into_response();
+    let accept_ok = if mcp_cfg.require_event_stream_accept {
+        accepts_media_type(req.headers(), CONTENT_TYPE_JSON)
+            && accepts_media_type(req.headers(), "text/event-stream")
+    } else {
+        accepts_mcp_json(req.headers())
+    };
+    if !accept_ok {
+        return attach_mcp_headers(
+            (StatusCode::NOT_ACCEPTABLE, "").into_response(),
+            &mcp_headers,
+        );
     }
     let mut content_types = req.headers().get_all(header::CONTENT_TYPE).iter();
     if !matches_ct(
@@ -224,13 +626,21 @@ async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request
         CONTENT_TYPE_JSON,
     ) || content_types.next().is_some()
     {
-        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "").into_response();
+        return attach_mcp_headers(
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, "").into_response(),
+            &mcp_headers,
+        );
     }
     let max_response_bytes = server.max_unary_response_bytes();
     let headers = req.headers().clone();
     let timeout = match parse_connect_timeout(&headers) {
         Ok(timeout) => timeout,
-        Err(status) => return error_response_with_limit(&status, max_response_bytes),
+        Err(status) => {
+            return attach_mcp_headers(
+                error_response_with_options(&status, max_response_bytes, None, sanitizer),
+                &mcp_headers,
+            );
+        }
     };
     let projection = ProjectionContext::new(timeout);
     let guard = ProjectionGuard::new(projection.clone());
@@ -242,8 +652,18 @@ async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request
     .await
     {
         Ok(b) => b,
-        Err(s) => return error_response_with_limit(&s, max_response_bytes),
+        Err(s) => {
+            return attach_mcp_headers(
+                error_response_with_options(&s, max_response_bytes, None, sanitizer),
+                &mcp_headers,
+            );
+        }
     };
+    let default_version = mcp_cfg
+        .supported_protocol_versions
+        .first()
+        .cloned()
+        .unwrap_or_else(|| mcp::MCP_PROTOCOL_VERSION.to_string());
     let msg: serde_json::Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(_) => {
@@ -253,25 +673,39 @@ async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request
                 "error": {"code": -32700, "message": "Parse error"},
             });
             if let Some(status) = projection_deadline_error(&projection) {
-                return error_response_with_limit(&status, max_response_bytes);
+                return attach_mcp_headers(
+                    error_response_with_options(&status, max_response_bytes, None, sanitizer),
+                    &mcp_headers,
+                );
             }
-            return mcp_json_response(
-                StatusCode::OK,
-                &resp,
-                max_response_bytes,
-                mcp::MCP_PROTOCOL_VERSION,
+            return attach_mcp_headers(
+                mcp_json_response(
+                    StatusCode::OK,
+                    &resp,
+                    max_response_bytes,
+                    &default_version,
+                    sanitizer,
+                ),
+                &mcp_headers,
             );
         }
     };
     if let Some(response) = crate::projections::mcp::invalid_request_response(&msg) {
         if let Some(status) = projection_deadline_error(&projection) {
-            return error_response_with_limit(&status, max_response_bytes);
+            return attach_mcp_headers(
+                error_response_with_options(&status, max_response_bytes, None, sanitizer),
+                &mcp_headers,
+            );
         }
-        return mcp_json_response(
-            StatusCode::OK,
-            &response,
-            max_response_bytes,
-            mcp::MCP_PROTOCOL_VERSION,
+        return attach_mcp_headers(
+            mcp_json_response(
+                StatusCode::OK,
+                &response,
+                max_response_bytes,
+                &default_version,
+                sanitizer,
+            ),
+            &mcp_headers,
         );
     }
     let method = msg
@@ -280,33 +714,66 @@ async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request
         .unwrap_or_default();
     let (wire_version, result_fields) = if modern_mcp::is_request(&headers, &msg) {
         if let Some(status) = projection_deadline_error(&projection) {
-            return error_response_with_limit(&status, max_response_bytes);
+            return attach_mcp_headers(
+                error_response_with_options(&status, max_response_bytes, None, sanitizer),
+                &mcp_headers,
+            );
         }
-        let fields = Some(modern_mcp::result_fields(method));
+        let fields = Some(modern_mcp::result_fields(&server, method));
         if let Some((status, reply)) = modern_mcp::immediate_reply(&headers, &msg) {
             let reply = modern_mcp::decorate(reply, fields);
-            return mcp_json_response(status, &reply, max_response_bytes, modern_mcp::VERSION);
+            return attach_mcp_headers(
+                mcp_json_response(
+                    status,
+                    &reply,
+                    max_response_bytes,
+                    modern_mcp::VERSION,
+                    sanitizer,
+                ),
+                &mcp_headers,
+            );
         }
-        (modern_mcp::VERSION, fields)
+        (modern_mcp::VERSION.to_string(), fields)
     } else {
         let mut versions = headers.get_all("mcp-protocol-version").iter();
-        let version_valid = match versions.next() {
-            None => method == "initialize",
-            Some(version) => version == mcp::MCP_PROTOCOL_VERSION && versions.next().is_none(),
+        let allow_missing = !mcp_cfg.require_protocol_version_header || method == "initialize";
+        let (version_valid, selected_version) = match versions.next() {
+            None => (allow_missing, default_version.clone()),
+            Some(version) => {
+                let valid =
+                    version.to_str().ok().is_some_and(|v| {
+                        mcp_cfg.supported_protocol_versions.iter().any(|s| s == v)
+                    }) && versions.next().is_none();
+                let chosen = version
+                    .to_str()
+                    .ok()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| default_version.clone());
+                (valid, chosen)
+            }
         };
         if !version_valid {
             if let Some(status) = projection_deadline_error(&projection) {
-                return error_response_with_limit(&status, max_response_bytes);
+                return attach_mcp_headers(
+                    error_response_with_options(&status, max_response_bytes, None, sanitizer),
+                    &mcp_headers,
+                );
             }
-            return (StatusCode::BAD_REQUEST, "").into_response();
+            return attach_mcp_headers((StatusCode::BAD_REQUEST, "").into_response(), &mcp_headers);
         }
         if mcp::is_client_response(&msg) {
             if let Some(status) = projection_deadline_error(&projection) {
-                return error_response_with_limit(&status, max_response_bytes);
+                return attach_mcp_headers(
+                    error_response_with_options(&status, max_response_bytes, None, sanitizer),
+                    &mcp_headers,
+                );
             }
-            return mcp_empty_response(StatusCode::ACCEPTED);
+            return attach_mcp_headers(
+                mcp_empty_response(StatusCode::ACCEPTED, &selected_version),
+                &mcp_headers,
+            );
         }
-        (mcp::MCP_PROTOCOL_VERSION, None)
+        (selected_version, None)
     };
 
     // Account for the modern result fields while collecting tool chunks.
@@ -320,7 +787,7 @@ async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request
         max_response_bytes: Some(max_response_bytes.saturating_sub(overhead)),
         progress: None,
     };
-    let progress = McpSse::for_call(&msg, max_response_bytes, wire_version).map(|events| {
+    let progress = McpSse::for_call(&msg, max_response_bytes, wire_version.clone()).map(|events| {
         let (sender, receiver) = mpsc::channel(1);
         response_options.progress = Some(McpProgress::new(sender));
         (events, receiver)
@@ -343,11 +810,19 @@ async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request
         let mut dispatch = Box::pin(dispatch);
         tokio::select! {
             biased;
-            Some(first) = receiver.recv() => return events.response(first, receiver, dispatch, guard, result_fields),
+            Some(first) = receiver.recv() => {
+                return attach_mcp_headers(
+                    events.response(first, receiver, dispatch, guard, result_fields),
+                    &mcp_headers,
+                );
+            }
             result = &mut dispatch => {
                 // One poll can emit progress and finish an immediately ready tool.
                 if let Ok(first) = receiver.try_recv() {
-                    return events.response(first, receiver, std::future::ready(result), guard, result_fields);
+                    return attach_mcp_headers(
+                        events.response(first, receiver, std::future::ready(result), guard, result_fields),
+                        &mcp_headers,
+                    );
                 }
                 result
             }
@@ -355,14 +830,26 @@ async fn mcp_http_handler(State(state): State<HttpRouterState>, mut req: Request
     } else {
         dispatch.await
     };
-    match result {
+    let resp = match result {
         Ok(Some(resp)) => {
+            let negotiated_version = resp
+                .pointer("/result/protocolVersion")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| wire_version.clone());
             let resp = modern_mcp::decorate(resp, result_fields);
-            mcp_json_response(StatusCode::OK, &resp, max_response_bytes, wire_version)
+            mcp_json_response(
+                StatusCode::OK,
+                &resp,
+                max_response_bytes,
+                &negotiated_version,
+                sanitizer,
+            )
         }
-        Ok(None) => mcp_empty_response(StatusCode::ACCEPTED),
-        Err(status) => error_response_with_limit(&status, max_response_bytes),
-    }
+        Ok(None) => mcp_empty_response(StatusCode::ACCEPTED, &wire_version),
+        Err(status) => error_response_with_options(&status, max_response_bytes, None, sanitizer),
+    };
+    attach_mcp_headers(resp, &mcp_headers)
 }
 
 struct McpSse {
@@ -370,11 +857,11 @@ struct McpSse {
     token: Value,
     max_bytes: usize,
     fallback: Vec<u8>,
-    version: &'static str,
+    version: String,
 }
 
 impl McpSse {
-    fn for_call(message: &Value, max_bytes: usize, version: &'static str) -> Option<Self> {
+    fn for_call(message: &Value, max_bytes: usize, version: String) -> Option<Self> {
         let (id, token) = mcp::http_progress_request(message)?;
         let fallback = serde_json::to_vec(&json!({
             "jsonrpc": "2.0",
@@ -410,7 +897,7 @@ impl McpSse {
         guard: ProjectionGuard,
         result_fields: Option<Map<String, Value>>,
     ) -> Response {
-        let version = self.version;
+        let version = self.version.clone();
         let body = async_stream::stream! {
             let _guard = guard;
             tokio::pin!(dispatch);
@@ -441,6 +928,8 @@ impl McpSse {
                 .unwrap_or(self.fallback);
             yield Ok(sse_frame(&payload));
         };
+        let version_header = HeaderValue::from_str(&version)
+            .unwrap_or_else(|_| HeaderValue::from_static(mcp::MCP_PROTOCOL_VERSION));
         (
             StatusCode::OK,
             [
@@ -455,7 +944,7 @@ impl McpSse {
                 ),
                 (
                     HeaderName::from_static("mcp-protocol-version"),
-                    HeaderValue::from_static(version),
+                    version_header,
                 ),
             ],
             axum::body::Body::from_stream(body),
@@ -500,17 +989,58 @@ fn accepts_media_type(headers: &HeaderMap, expected: &str) -> bool {
     })
 }
 
+fn accepts_mcp_json(headers: &HeaderMap) -> bool {
+    let values: Vec<&str> = headers
+        .get_all(header::ACCEPT)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    if values.is_empty() || values.iter().all(|v| v.trim().is_empty()) {
+        return true;
+    }
+    accepts_media_type(headers, CONTENT_TYPE_JSON)
+        || accepts_media_type(headers, "application/*")
+        || accepts_media_type(headers, "*/*")
+}
+
+fn build_mcp_response_headers(pairs: &[(String, String)]) -> Vec<(HeaderName, HeaderValue)> {
+    pairs
+        .iter()
+        .filter_map(|(k, v)| {
+            let name = HeaderName::from_bytes(k.as_bytes()).ok()?;
+            let value = HeaderValue::from_str(v).ok()?;
+            Some((name, value))
+        })
+        .collect()
+}
+
+fn attach_mcp_headers(mut resp: Response, extra: &[(HeaderName, HeaderValue)]) -> Response {
+    if extra.is_empty() {
+        return resp;
+    }
+    let headers = resp.headers_mut();
+    for (name, value) in extra {
+        if !headers.contains_key(name) {
+            headers.insert(name.clone(), value.clone());
+        }
+    }
+    resp
+}
+
 fn mcp_json_response(
     status: StatusCode,
     value: &serde_json::Value,
     max_response_bytes: usize,
-    version: &'static str,
+    version: &str,
+    sanitizer: Option<&HttpErrorSanitizer>,
 ) -> Response {
     let body = serde_json::to_vec(value).unwrap_or_default();
     if max_response_bytes > 0 && body.len() > max_response_bytes {
-        return error_response_with_limit(
+        return error_response_with_options(
             &Status::resource_exhausted("encoded MCP response exceeds configured byte limit"),
             max_response_bytes,
+            None,
+            sanitizer,
         );
     }
     Response::builder()
@@ -521,19 +1051,17 @@ fn mcp_json_response(
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "").into_response())
 }
 
-fn mcp_empty_response(status: StatusCode) -> Response {
+fn mcp_empty_response(status: StatusCode, version: &str) -> Response {
     Response::builder()
         .status(status)
-        .header(
-            "mcp-protocol-version",
-            crate::projections::mcp::MCP_PROTOCOL_VERSION,
-        )
+        .header("mcp-protocol-version", version)
         .body(axum::body::Body::empty())
         .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "").into_response())
 }
 
 async fn tool_handler(State(state): State<HttpRouterState>, req: Request) -> Response {
     let server = state.server;
+    let sanitizer = state.error_sanitizer.as_ref();
     if req.method() != Method::POST {
         return (StatusCode::METHOD_NOT_ALLOWED, "").into_response();
     }
@@ -541,15 +1069,17 @@ async fn tool_handler(State(state): State<HttpRouterState>, req: Request) -> Res
     let tool = match find_tool_by_path(&server, &path) {
         Some(t) => t,
         None => {
-            return error_response_with_limit(
+            return error_response_with_options(
                 &Status::not_found(format!("unknown tool path {path:?}")),
                 server.max_unary_response_bytes(),
+                Some(&state.unprefixed_error_headers),
+                sanitizer,
             );
         }
     };
 
     if tool.server_streaming {
-        return stream_tool_handler(server, tool, req).await;
+        return stream_tool_handler(server, tool, req, state.error_sanitizer).await;
     }
 
     let headers = req.headers().clone();
@@ -563,6 +1093,7 @@ async fn tool_handler(State(state): State<HttpRouterState>, req: Request) -> Res
                 "unary tools require Content-Type: {CONTENT_TYPE_JSON} or {CONTENT_TYPE_PROTO}"
             ),
             limits.unary_response,
+            sanitizer,
         );
     }
     let content_encoding = headers
@@ -572,16 +1103,25 @@ async fn tool_handler(State(state): State<HttpRouterState>, req: Request) -> Res
         .trim()
         .to_ascii_lowercase();
     if !content_encoding.is_empty() && content_encoding != "identity" {
-        return error_response_with_limit(
+        return error_response_with_options(
             &Status::unimplemented(format!(
                 "Content-Encoding {content_encoding:?} is not supported"
             )),
             limits.unary_response,
+            Some(&state.unprefixed_error_headers),
+            sanitizer,
         );
     }
     let timeout = match parse_connect_timeout(&headers) {
         Ok(timeout) => timeout,
-        Err(status) => return error_response_with_limit(&status, limits.unary_response),
+        Err(status) => {
+            return error_response_with_options(
+                &status,
+                limits.unary_response,
+                Some(&state.unprefixed_error_headers),
+                sanitizer,
+            );
+        }
     };
     let projection = ProjectionContext::new(timeout);
     let _guard = ProjectionGuard::new(projection.clone());
@@ -593,23 +1133,38 @@ async fn tool_handler(State(state): State<HttpRouterState>, req: Request) -> Res
             .await
         {
             Ok(b) => b,
-            Err(s) => return error_response_with_limit(&s, limits.unary_response),
+            Err(s) => {
+                return error_response_with_options(
+                    &s,
+                    limits.unary_response,
+                    Some(&state.unprefixed_error_headers),
+                    sanitizer,
+                );
+            }
         };
 
     let dyn_req = match decode_request(&tool, proto_request, &body) {
         Ok(d) => d,
-        Err(s) => return error_response_with_limit(&s, limits.unary_response),
+        Err(s) => {
+            return error_response_with_options(
+                &s,
+                limits.unary_response,
+                Some(&state.unprefixed_error_headers),
+                sanitizer,
+            );
+        }
     };
 
     let request = projection_request(&server, &headers, extensions, projection.clone(), dyn_req);
     let resp = until_projection_deadline(&projection, server.invoke(&tool.name, request)).await;
 
     match resp {
-        Ok(response) => encode_response(response, proto_request, limits.unary_response),
+        Ok(response) => encode_response(response, proto_request, limits.unary_response, sanitizer),
         Err(s) => error_response_with_options(
             &s,
             limits.unary_response,
             Some(&state.unprefixed_error_headers),
+            sanitizer,
         ),
     }
 }
@@ -625,7 +1180,9 @@ async fn stream_tool_handler(
     server: Arc<Server>,
     tool: Arc<crate::server::Tool>,
     req: Request,
+    error_sanitizer: Option<HttpErrorSanitizer>,
 ) -> Response {
+    let sanitizer = error_sanitizer.as_ref();
     let headers = req.headers().clone();
     let limits = server.http_limits(&tool);
     let ct = headers
@@ -638,6 +1195,7 @@ async fn stream_tool_handler(
                 "streaming tools require Content-Type: {CONNECT_STREAM_JSON} or {CONNECT_STREAM_PROTO}"
             ),
             limits.stream_response,
+            sanitizer,
         );
     }
     let resp_ct = if binary {
@@ -648,7 +1206,7 @@ async fn stream_tool_handler(
     let timeout = match parse_connect_timeout(&headers) {
         Ok(timeout) => timeout,
         Err(status) => {
-            return connect_stream_error_response(resp_ct, &status);
+            return connect_stream_error_response(resp_ct, &status, sanitizer);
         }
     };
     let projection = ProjectionContext::new(timeout);
@@ -664,7 +1222,7 @@ async fn stream_tool_handler(
     {
         Ok(b) => b,
         Err(s) => {
-            return connect_stream_error_response(resp_ct, &s);
+            return connect_stream_error_response(resp_ct, &s, sanitizer);
         }
     };
 
@@ -672,14 +1230,14 @@ async fn stream_tool_handler(
     let req_bytes = match unpack_envelope(&body, limits.stream_request) {
         Ok((_flags, data)) => data,
         Err(s) => {
-            return connect_stream_error_response(resp_ct, &s);
+            return connect_stream_error_response(resp_ct, &s, sanitizer);
         }
     };
 
     let dyn_req = match decode_request(&tool, binary, req_bytes) {
         Ok(d) => d,
         Err(s) => {
-            return connect_stream_error_response(resp_ct, &s);
+            return connect_stream_error_response(resp_ct, &s, sanitizer);
         }
     };
 
@@ -690,12 +1248,18 @@ async fn stream_tool_handler(
         {
             Ok(response) => response,
             Err(status) => {
-                return connect_stream_error_response(resp_ct, &status);
+                return connect_stream_error_response(resp_ct, &status, sanitizer);
             }
         };
     let (metadata, stream, _) = response.into_parts();
-    let body_stream =
-        build_connect_stream(stream, binary, projection, limits.stream_response, guard);
+    let body_stream = build_connect_stream(
+        stream,
+        binary,
+        projection,
+        limits.stream_response,
+        error_sanitizer,
+        guard,
+    );
 
     let mut response = Response::builder()
         .status(StatusCode::OK)
@@ -711,6 +1275,7 @@ fn build_connect_stream(
     binary: bool,
     projection: ProjectionContext,
     max_response_bytes: usize,
+    error_sanitizer: Option<HttpErrorSanitizer>,
     _guard: ProjectionGuard,
 ) -> futures::stream::BoxStream<'static, Result<Bytes, std::io::Error>> {
     use futures::StreamExt;
@@ -726,7 +1291,7 @@ fn build_connect_stream(
             {
                 Ok(item) => item,
                 Err(err) => {
-                    end_payload = end_envelope_for_error(&err);
+                    end_payload = end_envelope_for_error(&err, error_sanitizer.as_ref());
                     break;
                 }
             };
@@ -741,7 +1306,7 @@ fn build_connect_stream(
                         let mut ser = serde_json::Serializer::new(&mut buf);
                         if msg.serialize_with_options(&mut ser, &opts).is_err() {
                             let err = Status::internal("marshal stream chunk");
-                            end_payload = end_envelope_for_error(&err);
+                            end_payload = end_envelope_for_error(&err, error_sanitizer.as_ref());
                             break;
                         }
                         buf
@@ -750,13 +1315,13 @@ fn build_connect_stream(
                         let err = Status::resource_exhausted(format!(
                             "stream response message exceeds {max_response_bytes} byte limit"
                         ));
-                        end_payload = end_envelope_for_error(&err);
+                        end_payload = end_envelope_for_error(&err, error_sanitizer.as_ref());
                         break;
                     }
                     yield Ok(Bytes::from(pack_envelope(0, &payload)));
                 }
                 Some(Err(s)) => {
-                    end_payload = end_envelope_for_error(&s);
+                    end_payload = end_envelope_for_error(&s, error_sanitizer.as_ref());
                     break;
                 }
             }
@@ -766,7 +1331,9 @@ fn build_connect_stream(
     })
 }
 
-fn end_envelope_for_error(err: &Status) -> Bytes {
+fn end_envelope_for_error(err: &Status, sanitizer: Option<&HttpErrorSanitizer>) -> Bytes {
+    let err = sanitize_status(sanitizer, err);
+    let err = err.as_ref();
     let metadata = connect_end_stream_metadata(err.metadata());
     let payload = if metadata.is_empty() {
         serde_json::json!({"error": error_payload(err)})
@@ -780,8 +1347,12 @@ fn end_envelope_for_error(err: &Status) -> Bytes {
     Bytes::from_static(RESOURCE_EXHAUSTED_END_STREAM)
 }
 
-fn connect_stream_error_response(content_type: &'static str, status: &Status) -> Response {
-    let payload = end_envelope_for_error(status);
+fn connect_stream_error_response(
+    content_type: &'static str,
+    status: &Status,
+    sanitizer: Option<&HttpErrorSanitizer>,
+) -> Response {
+    let payload = end_envelope_for_error(status, sanitizer);
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, HeaderValue::from_static(content_type))],
@@ -973,16 +1544,19 @@ fn encode_response(
     response: GrpcResponse<DynamicMessage>,
     want_proto: bool,
     max_response_bytes: usize,
+    sanitizer: Option<&HttpErrorSanitizer>,
 ) -> Response {
     let (metadata, msg, _) = response.into_parts();
     if want_proto {
         let bytes = msg.encode_to_vec();
         if bytes.len() > max_response_bytes {
-            return error_response_with_limit(
+            return error_response_with_options(
                 &Status::resource_exhausted(format!(
                     "unary response exceeds {max_response_bytes} byte limit"
                 )),
                 max_response_bytes,
+                None,
+                sanitizer,
             );
         }
         let mut response = (
@@ -1001,17 +1575,21 @@ fn encode_response(
     let mut buf = Vec::with_capacity(128);
     let mut ser = serde_json::Serializer::new(&mut buf);
     if let Err(e) = msg.serialize_with_options(&mut ser, &opts) {
-        return error_response_with_limit(
+        return error_response_with_options(
             &Status::internal(format!("marshal response: {e}")),
             max_response_bytes,
+            None,
+            sanitizer,
         );
     }
     if buf.len() > max_response_bytes {
-        return error_response_with_limit(
+        return error_response_with_options(
             &Status::resource_exhausted(format!(
                 "unary response exceeds {max_response_bytes} byte limit"
             )),
             max_response_bytes,
+            None,
+            sanitizer,
         );
     }
     let mut response = (
@@ -1040,32 +1618,24 @@ fn json_response(status: StatusCode, value: &serde_json::Value) -> Response {
         .into_response()
 }
 
-fn error_response(status: &Status) -> Response {
-    let body = serde_json::to_vec(&error_payload(status)).unwrap_or_default();
-    let http_status = StatusCode::from_u16(http_status(status.code()))
-        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let mut response = (
-        http_status,
-        [(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static(CONTENT_TYPE_JSON),
-        )],
-        body,
-    )
-        .into_response();
-    append_response_metadata(response.headers_mut(), status.metadata(), true, None);
-    response
-}
-
-fn error_response_with_limit(status: &Status, max_response_bytes: usize) -> Response {
-    error_response_with_options(status, max_response_bytes, None)
+fn sanitize_status<'a>(
+    sanitizer: Option<&HttpErrorSanitizer>,
+    status: &'a Status,
+) -> std::borrow::Cow<'a, Status> {
+    match sanitizer {
+        Some(hook) => std::borrow::Cow::Owned(hook(status)),
+        None => std::borrow::Cow::Borrowed(status),
+    }
 }
 
 fn error_response_with_options(
     status: &Status,
     max_response_bytes: usize,
     unprefixed_error_headers: Option<&BTreeSet<String>>,
+    sanitizer: Option<&HttpErrorSanitizer>,
 ) -> Response {
+    let sanitized = sanitize_status(sanitizer, status);
+    let status = sanitized.as_ref();
     let mut code = status.code();
     let mut body = serde_json::to_vec(&error_payload(status)).unwrap_or_default();
     let mut preserve_metadata = true;
@@ -1099,9 +1669,14 @@ fn error_response_with_options(
     response
 }
 
-fn unsupported_media_type_response(message: &str, max_response_bytes: usize) -> Response {
-    let status = Status::invalid_argument(message);
-    let mut body = serde_json::to_vec(&error_payload(&status)).unwrap_or_default();
+fn unsupported_media_type_response(
+    message: &str,
+    max_response_bytes: usize,
+    sanitizer: Option<&HttpErrorSanitizer>,
+) -> Response {
+    let raw = Status::invalid_argument(message);
+    let sanitized = sanitize_status(sanitizer, &raw);
+    let mut body = serde_json::to_vec(&error_payload(sanitized.as_ref())).unwrap_or_default();
     if max_response_bytes > 0 && body.len() > max_response_bytes {
         body.clear();
     }

@@ -51,6 +51,12 @@ pub use data_schema::{
     migrate_schema_bundle, parse_schema_bundle, validate_schema_bundle,
 };
 pub use descriptor::{MethodInfo, ParsedDescriptor, ServiceInfo};
+pub use projections::http::{HttpErrorSanitizer, HttpRouterOptions};
+pub use projections::http_transcoding::{HttpTranscodingRule, PathTemplate};
+pub use projections::mcp_discovery::{
+    McpBeforeInvokeHook, McpCallContext, McpConfig, McpErrorFormatter, McpInvokeRequest,
+    McpResultFormatter, McpTool, McpToolFilter, McpToolHandler, McpToolMetadataProvider,
+};
 pub use server::{
     BoxResponseStream, DynamicResponseStream, ErasedRequest, ErasedResponse, HTTPMetadataMapper,
     LazyMcpConfig, McpDiscoveryMode, MethodConfig, NativeService, OpenApiConfig, ProjectionContext,

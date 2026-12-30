@@ -1,6 +1,7 @@
 //! Modern MCP Streamable HTTP validation and result decoration.
 
 use super::mcp::MCP_PROTOCOL_VERSION;
+use crate::server::Server;
 use base64::Engine;
 use http::{HeaderMap, StatusCode};
 use serde_json::{Map, Value, json};
@@ -144,13 +145,16 @@ pub(crate) fn immediate_reply(headers: &HeaderMap, message: &Value) -> Option<(S
     }
 }
 
-pub(crate) fn result_fields(method: &str) -> Map<String, Value> {
+pub(crate) fn result_fields(server: &Server, method: &str) -> Map<String, Value> {
     let mut fields = Map::from_iter([
         ("resultType".into(), json!("complete")),
         (
             "_meta".into(),
             json!({
-                "io.modelcontextprotocol/serverInfo": {"name": "invariant-protocol", "version": env!("CARGO_PKG_VERSION")}
+                "io.modelcontextprotocol/serverInfo": {
+                    "name": server.mcp_server_name(),
+                    "version": server.mcp_server_version(),
+                }
             }),
         ),
     ]);

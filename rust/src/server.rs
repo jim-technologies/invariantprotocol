@@ -1,8 +1,9 @@
 //! Canonical generated-tonic registration plus shared typed dispatch.
 
 use crate::descriptor::ParsedDescriptor;
-use crate::projections::mcp_discovery::{self, LazyToolIndex};
-pub use crate::projections::mcp_discovery::{LazyMcpConfig, McpDiscoveryMode};
+use crate::projections::http_transcoding::{HttpTranscoder, HttpTranscodingRule};
+use crate::projections::mcp_discovery::{self, LazyToolIndex, McpCallContext};
+pub use crate::projections::mcp_discovery::{LazyMcpConfig, McpConfig, McpDiscoveryMode, McpTool};
 use crate::projections::openapi;
 pub use crate::projections::openapi::OpenApiConfig;
 use crate::protovalidate::ProtovalidateState;
@@ -440,7 +441,7 @@ struct Registry {
     http_shutdown_timeout: Option<Duration>,
     method_configs: BTreeMap<String, MethodConfig>,
     protovalidate: Option<Arc<ProtovalidateState>>,
-    lazy_mcp_config: Option<Arc<LazyMcpConfig>>,
+    mcp_config: McpConfig,
     docs_config: Option<OpenApiConfig>,
 }
 
@@ -494,7 +495,7 @@ impl Server {
                     http_shutdown_timeout: None,
                     method_configs: BTreeMap::new(),
                     protovalidate: None,
-                    lazy_mcp_config: None,
+                    mcp_config: McpConfig::default(),
                     docs_config: None,
                 }),
             }),
@@ -1081,13 +1082,12 @@ impl Server {
     /// discovery meta-tools (`<prefix>_search`, `<prefix>_describe`,
     /// `<prefix>_invoke`) plus any explicitly pinned tools.
     pub fn set_mcp_discovery_mode(&self, mode: McpDiscoveryMode) -> Result<(), Status> {
-        let lazy_config = match mode {
-            McpDiscoveryMode::Full => None,
-            McpDiscoveryMode::Lazy(config) => Some(Arc::new(config.validate_and_normalize()?)),
-        };
+        let mut next = self.inner.registry.read().mcp_config.clone();
+        next.discovery_mode = mode;
+        let normalized = next.validate_and_normalize()?;
         let mut registry = self.inner.registry.write();
         ensure_configuring(&registry, "MCP discovery mode")?;
-        registry.lazy_mcp_config = lazy_config;
+        registry.mcp_config = normalized;
         Ok(())
     }
 
@@ -1097,16 +1097,99 @@ impl Server {
         Ok(self)
     }
 
-    /// Returns the active MCP discovery mode for this server.
-    pub fn mcp_discovery_mode(&self) -> McpDiscoveryMode {
-        match self.inner.registry.read().lazy_mcp_config.as_deref() {
-            None => McpDiscoveryMode::Full,
-            Some(config) => McpDiscoveryMode::Lazy(config.clone()),
+    /// Configure MCP discovery, metadata, filtering, lifecycle hooks, and HTTP
+    /// transport compatibility flags.
+    pub fn configure_mcp(&self, config: McpConfig) -> Result<(), Status> {
+        let normalized = config.validate_and_normalize()?;
+        let mut registry = self.inner.registry.write();
+        ensure_configuring(&registry, "MCP configuration")?;
+        registry.mcp_config = normalized;
+        Ok(())
+    }
+
+    /// Builder-style variant of [`Self::configure_mcp`].
+    pub fn with_mcp_config(self, config: McpConfig) -> Result<Self, Status> {
+        self.configure_mcp(config)?;
+        Ok(self)
+    }
+
+    /// Register an extra custom [`McpTool`] exposed via MCP `tools/list` and `tools/call`.
+    pub fn add_mcp_tool(&self, tool: McpTool) -> Result<(), Status> {
+        let mut next = self.inner.registry.read().mcp_config.clone();
+        next.extra_tools.push(tool);
+        let normalized = next.validate_and_normalize()?;
+        let mut registry = self.inner.registry.write();
+        ensure_configuring(&registry, "MCP extra tool registration")?;
+        registry.mcp_config = normalized;
+        Ok(())
+    }
+
+    /// Returns a clone of the active [`McpConfig`].
+    pub fn mcp_config(&self) -> McpConfig {
+        self.inner.registry.read().mcp_config.clone()
+    }
+
+    pub(crate) fn mcp_server_name(&self) -> String {
+        self.inner
+            .registry
+            .read()
+            .mcp_config
+            .server_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(SERVER_NAME)
+            .to_string()
+    }
+
+    pub(crate) fn mcp_server_version(&self) -> String {
+        self.inner
+            .registry
+            .read()
+            .mcp_config
+            .server_version
+            .as_deref()
+            .map(str::trim)
+            .filter(|version| !version.is_empty())
+            .unwrap_or(SERVER_VERSION)
+            .to_string()
+    }
+
+    pub(crate) fn mcp_extra_tool(&self, name: &str) -> Option<McpTool> {
+        self.inner
+            .registry
+            .read()
+            .mcp_config
+            .extra_tools
+            .iter()
+            .find(|tool| tool.name == name)
+            .cloned()
+    }
+
+    pub(crate) fn format_mcp_error(&self, status: &Status, context: &McpCallContext) -> Status {
+        let formatter = self
+            .inner
+            .registry
+            .read()
+            .mcp_config
+            .error_formatter
+            .clone();
+        match formatter {
+            Some(fmt) => fmt(status, context),
+            None => status.clone(),
         }
     }
 
+    /// Returns the active MCP discovery mode for this server.
+    pub fn mcp_discovery_mode(&self) -> McpDiscoveryMode {
+        self.inner.registry.read().mcp_config.discovery_mode.clone()
+    }
+
     pub(crate) fn lazy_mcp_config(&self) -> Option<Arc<LazyMcpConfig>> {
-        self.inner.registry.read().lazy_mcp_config.clone()
+        match &self.inner.registry.read().mcp_config.discovery_mode {
+            McpDiscoveryMode::Full => None,
+            McpDiscoveryMode::Lazy(config) => Some(Arc::new(config.clone())),
+        }
     }
 
     /// Returns the MCP `tools/list` payload according to the configured
@@ -1116,35 +1199,88 @@ impl Server {
         self.mcp_tool_catalog_shared().to_vec()
     }
 
+    /// Returns the MCP `tools/list` payload filtered with `context` when
+    /// `McpConfig::tool_filter` is configured.
+    pub(crate) fn mcp_tool_catalog_with_context(&self, context: &McpCallContext) -> Vec<Value> {
+        let mcp_cfg = self.mcp_config();
+        match &mcp_cfg.discovery_mode {
+            McpDiscoveryMode::Lazy(config) => {
+                mcp_discovery::lazy_tool_catalog(self, config, Some(context))
+            }
+            McpDiscoveryMode::Full => {
+                let mut entries: Vec<Value> = self
+                    .tools_snapshot()
+                    .into_iter()
+                    .filter(|tool| {
+                        mcp_cfg
+                            .tool_filter
+                            .as_ref()
+                            .is_none_or(|filter| filter(tool, context))
+                    })
+                    .map(|tool| {
+                        let mut entry = serde_json::Map::new();
+                        entry.insert("name".into(), Value::String(tool.name.clone()));
+                        entry.insert(
+                            "description".into(),
+                            Value::String(tool.description.clone()),
+                        );
+                        entry.insert("inputSchema".into(), tool.input_schema.clone());
+                        if tool.server_streaming {
+                            entry.insert("_meta".into(), json!({"streaming": true}));
+                        }
+                        Value::Object(entry)
+                    })
+                    .collect();
+                for extra_tool in &mcp_cfg.extra_tools {
+                    entries.push(extra_tool.catalog_entry());
+                }
+                entries
+            }
+        }
+    }
+
     /// Returns a shared, refcounted handle to the MCP `tools/list` payload.
     /// In [`McpDiscoveryMode::Lazy`] after freeze, repeated calls clone only
     /// the `Arc` pointer without deep-cloning the cached JSON tool definitions.
     pub fn mcp_tool_catalog_shared(&self) -> Arc<[Value]> {
-        let (frozen, lazy_config) = {
+        let (frozen, mcp_cfg) = {
             let registry = self.inner.registry.read();
-            (
-                registry.phase == Phase::Frozen,
-                registry.lazy_mcp_config.clone(),
-            )
+            (registry.phase == Phase::Frozen, registry.mcp_config.clone())
         };
-        let Some(config) = lazy_config else {
-            return Arc::from(self.tool_catalog());
+        let McpDiscoveryMode::Lazy(config) = &mcp_cfg.discovery_mode else {
+            let mut entries = self.tool_catalog();
+            for extra in &mcp_cfg.extra_tools {
+                entries.push(extra.catalog_entry());
+            }
+            return Arc::from(entries);
         };
-        if frozen {
+        if frozen && mcp_cfg.tool_filter.is_none() {
             return Arc::clone(
-                self.inner
-                    .lazy_mcp_catalog
-                    .get_or_init(|| Arc::from(mcp_discovery::lazy_tool_catalog(self, &config))),
+                self.inner.lazy_mcp_catalog.get_or_init(|| {
+                    Arc::from(mcp_discovery::lazy_tool_catalog(self, config, None))
+                }),
             );
         }
-        Arc::from(mcp_discovery::lazy_tool_catalog(self, &config))
+        Arc::from(mcp_discovery::lazy_tool_catalog(self, config, None))
     }
 
     pub(crate) fn lazy_mcp_index(&self) -> &Arc<LazyToolIndex> {
         self.inner.lazy_mcp_index.get_or_init(|| {
             let tools = self.tools_snapshot();
-            Arc::new(LazyToolIndex::build(&tools, &self.inner.parsed))
+            let tool_metadata = self.inner.registry.read().mcp_config.tool_metadata.clone();
+            Arc::new(LazyToolIndex::build(
+                &tools,
+                &self.inner.parsed,
+                tool_metadata,
+            ))
         })
+    }
+
+    /// Return all compiled `google.api.http` REST transcoding rules for the
+    /// currently registered visible tools.
+    pub fn http_rules(&self) -> Result<Vec<HttpTranscodingRule>, Status> {
+        let transcoder = HttpTranscoder::from_server(self)?;
+        Ok(transcoder.rules().into_iter().cloned().collect())
     }
 
     /// Enable or disable opt-in HTTP documentation endpoints (`GET /openapi.json`

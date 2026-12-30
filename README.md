@@ -7,34 +7,34 @@ Rust, and TypeScript.
 ## Install
 
 Invariant packages are distributed only from Git. Use one revision across
-languages. These examples use `v0.18.0`.
+languages. These examples use `v0.18.1`.
 
 **Go**
 
 ```sh
-go get github.com/jim-technologies/invariantprotocol/go@v0.18.0
+go get github.com/jim-technologies/invariantprotocol/go@v0.18.1
 ```
 
 **Python**
 
 ```sh
-pip install "invariant-protocol @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.18.0#subdirectory=python"
+pip install "invariant-protocol @ git+https://github.com/jim-technologies/invariantprotocol.git@v0.18.1#subdirectory=python"
 ```
 
 **TypeScript**
 
 ```sh
-npm install --allow-git=root "github:jim-technologies/invariantprotocol#v0.18.0"
+npm install --allow-git=root "github:jim-technologies/invariantprotocol#v0.18.1"
 ```
 
 **Rust**
 
 ```toml
 [dependencies]
-invariant-protocol = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.18.0" }
+invariant-protocol = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.18.1" }
 
 [build-dependencies]
-invariant-protocol-codegen = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.18.0" }
+invariant-protocol-codegen = { git = "https://github.com/jim-technologies/invariantprotocol.git", tag = "v0.18.1" }
 ```
 
 ## Serve a contract
